@@ -54,7 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.WeekdaySchedule
 import com.example.ui.GoalWithProgress
 import com.example.ui.components.PriorityLevel
 import com.example.ui.components.RgbNeonCard
@@ -85,7 +88,7 @@ private enum class TrackerMode(val label: String, val tag: String) {
 @Composable
 fun CreateTrackerScreen(
     goalsWithProgress: List<GoalWithProgress>,
-    onCreateGoal: (name: String, startDate: String, endDate: String, colorIndex: Int, isSingular: Boolean, priority: Int, lockToCurrentDate: Boolean) -> Unit,
+    onCreateGoal: (name: String, startDate: String, endDate: String, colorIndex: Int, isSingular: Boolean, priority: Int, lockToCurrentDate: Boolean, activeDaysMask: Int) -> Unit,
     onCreateWeightTracker: (name: String, unit: String, startWeight: Float?, targetWeight: Float?, colorIndex: Int, priority: Int) -> Unit,
     onUpdatePriority: (Long, Int) -> Unit,
     onUpdateDateLock: (Long, Boolean) -> Unit,
@@ -99,6 +102,7 @@ fun CreateTrackerScreen(
     var colorIndex by remember { mutableIntStateOf(4) } // Cobalt Blue default
     var trackerMode by remember { mutableStateOf(TrackerMode.HABIT) }
     var lockToCurrentDate by remember { mutableStateOf(true) }
+    var activeDaysMask by remember { mutableIntStateOf(WeekdaySchedule.ALL_DAYS_MASK) }
     var weightUnit by remember { mutableStateOf("kg") }
     var startWeightText by remember { mutableStateOf("") }
     var targetWeightText by remember { mutableStateOf("") }
@@ -106,7 +110,11 @@ fun CreateTrackerScreen(
     var goalToDelete by remember { mutableStateOf<GoalWithProgress?>(null) }
 
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val activeAccent = HabitColors.getOrElse(colorIndex) { HabitColors[0] }
+    val scheduledActiveDaysCount = remember(startDate, endDate, activeDaysMask) {
+        WeekdaySchedule.scheduledDayIndices(startDate, endDate, activeDaysMask).size
+    }
 
     fun showDatePicker(initialDateStr: String, onDateSet: (String) -> Unit) {
         val calendar = Calendar.getInstance()
@@ -341,6 +349,121 @@ fun CreateTrackerScreen(
                                         ),
                                         border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.4f)),
                                         shape = RoundedCornerShape(10.dp)
+                                    )
+                                }
+                            }
+
+                            // Active Days of Week Selector (Su Mo Tu We Th Fr Sa) — unselected days are Rest Days
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "ACTIVE DAYS OF WEEK",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OnBackgroundMuted
+                                    )
+                                    val restSummary = WeekdaySchedule.formatRestSummary(activeDaysMask)
+                                    Text(
+                                        text = if (restSummary != null) {
+                                            "$scheduledActiveDaysCount active · $restSummary"
+                                        } else {
+                                            "$scheduledActiveDaysCount active · Every day"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = if (scheduledActiveDaysCount > 0) activeAccent else NeonRed
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("weekday_selector_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    WeekdaySchedule.ORDERED_SLOTS.forEach { slot ->
+                                        val isActiveDay = (activeDaysMask and slot.bit) != 0
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(
+                                                    if (isActiveDay) activeAccent
+                                                    else SurfaceLighter
+                                                )
+                                                .border(
+                                                    width = if (isActiveDay) 1.5.dp else 1.dp,
+                                                    color = if (isActiveDay) Color.White.copy(alpha = 0.6f)
+                                                    else Color.White.copy(alpha = 0.12f),
+                                                    shape = RoundedCornerShape(11.dp)
+                                                )
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    activeDaysMask = WeekdaySchedule.toggleBit(activeDaysMask, slot.bit)
+                                                }
+                                                .testTag("weekday_chip_${slot.shortLabel.lowercase(Locale.US)}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = slot.shortLabel,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (isActiveDay) Color.Black else OnBackgroundMuted
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Quick Schedule Presets (Every Day | Mon–Sat | Weekdays)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(
+                                        "Every Day" to WeekdaySchedule.ALL_DAYS_MASK,
+                                        "Mon–Sat" to WeekdaySchedule.MON_TO_SAT_MASK,
+                                        "Weekdays" to WeekdaySchedule.WEEKDAYS_MASK
+                                    ).forEach { (label, presetMask) ->
+                                        val isPresetActive = activeDaysMask == presetMask
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(
+                                                    if (isPresetActive) activeAccent.copy(alpha = 0.18f)
+                                                    else Color.Transparent
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (isPresetActive) activeAccent.copy(alpha = 0.75f)
+                                                    else Color.White.copy(alpha = 0.12f),
+                                                    shape = RoundedCornerShape(9.dp)
+                                                )
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    activeDaysMask = presetMask
+                                                }
+                                                .padding(vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isPresetActive) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPresetActive) activeAccent else OnBackgroundMuted
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (scheduledActiveDaysCount == 0) {
+                                    Text(
+                                        text = "No selected weekdays fall between Start Date and End Date — select a matching day or widen the date range.",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                                        color = NeonRed
                                     )
                                 }
                             }
@@ -677,7 +800,8 @@ fun CreateTrackerScreen(
                                             colorIndex,
                                             trackerMode == TrackerMode.SINGULAR,
                                             selectedPriority,
-                                            lockToCurrentDate
+                                            lockToCurrentDate,
+                                            activeDaysMask
                                         )
                                         name = ""
                                     }
@@ -693,7 +817,7 @@ fun CreateTrackerScreen(
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(14.dp),
-                        enabled = name.isNotBlank()
+                        enabled = name.isNotBlank() && (trackerMode != TrackerMode.HABIT || scheduledActiveDaysCount > 0)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -807,7 +931,8 @@ fun CreateTrackerScreen(
                                             "Singular Goal · ${if (item.completedDays.contains(0)) "Completed" else "Pending"}"
                                         }
                                         else -> {
-                                            "${formatDateLabel(item.goal.startDate)} — ${formatDateLabel(item.goal.endDate)} · ${(item.progressPercentage * 100).toInt()}%"
+                                            val scheduleTag = WeekdaySchedule.formatSummary(item.goal.activeDaysMask)
+                                            "${formatDateLabel(item.goal.startDate)} — ${formatDateLabel(item.goal.endDate)} · $scheduleTag · ${(item.progressPercentage * 100).toInt()}%"
                                         }
                                     }
                                     Text(

@@ -3,7 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,11 +33,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,9 +55,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -72,15 +68,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ai.DbzCharacter
-import com.example.ai.QuoteUiState
-import com.example.ai.VoicePlaybackState
+import com.example.ai.OfflineQuoteUiState
 import com.example.audio.EnergyAttack
+import com.example.data.WeekdaySchedule
 import com.example.ui.GoalWithProgress
 import com.example.ui.components.LiveOozaruAvatar
 import com.example.ui.components.MountainLogo
 import com.example.ui.components.PriorityBadge
 import com.example.ui.components.RgbNeonCard
-import com.example.ui.components.VoiceWaveformBars
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.HabitColors
 import com.example.ui.theme.NeonRed
@@ -98,18 +93,18 @@ import java.util.Locale
 fun HomeScreen(
     goalsWithProgress: List<GoalWithProgress>,
     activeCharacter: DbzCharacter,
-    quoteState: QuoteUiState,
-    voiceState: VoicePlaybackState,
+    quoteState: OfflineQuoteUiState,
     activeEnergyAttack: EnergyAttack?,
     isAttackUnleashing: Boolean,
     onCycleCharacter: () -> Unit,
     onRefreshQuote: () -> Unit,
-    onSpeakQuote: () -> Unit,
     onToggleDay: (Long, Int, Boolean) -> Unit,
     onLogWeight: (Long, Float) -> Unit,
     onTriggerEnergyAttack: () -> Unit,
+    isTabActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -126,15 +121,20 @@ fun HomeScreen(
             )
         }
 
-        // AI-Generated DBZ Character Quote Card with Oozaru Great Ape Character Switcher
+        // Pre-Saved Offline DBZ Character Quote Card with Live Oozaru Character Switcher
         item(key = "home_quote", contentType = "quote") {
             VegetaQuoteCard(
                 activeCharacter = activeCharacter,
                 quoteState = quoteState,
-                voiceState = voiceState,
-                onTapOozaruLogo = onCycleCharacter,
-                onTapSpeak = onSpeakQuote,
-                onRefresh = onRefreshQuote
+                isLive = isTabActive,
+                onTapOozaruLogo = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCycleCharacter()
+                },
+                onRefresh = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onRefreshQuote()
+                }
             )
         }
 
@@ -291,23 +291,17 @@ fun HeaderSection(
 @Composable
 fun VegetaQuoteCard(
     activeCharacter: DbzCharacter,
-    quoteState: QuoteUiState,
-    voiceState: VoicePlaybackState,
+    quoteState: OfflineQuoteUiState,
     onTapOozaruLogo: () -> Unit,
-    onTapSpeak: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    isLive: Boolean = true
 ) {
-    val isSpeaking = voiceState is VoicePlaybackState.Playing
-    val isSynthesizing = voiceState is VoicePlaybackState.Synthesizing
-    val isReadyForReload = quoteState is QuoteUiState.ReadyForReload
-    val hasSpeakableQuote = quoteState is QuoteUiState.Success || quoteState is QuoteUiState.Streaming
-
     RgbNeonCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vegeta_quote_card"),
         cornerRadius = 18.dp,
-        borderWidth = if (isSpeaking) 2.4.dp else 1.8.dp
+        borderWidth = 1.8.dp
     ) {
         Column(
             modifier = Modifier
@@ -321,16 +315,10 @@ fun VegetaQuoteCard(
                         )
                     )
                 )
-                .clickable(enabled = hasSpeakableQuote) { onTapSpeak() }
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Header Row: Live Oozaru Great Ape Logo (power-up aura + red glowing ON/OFF eyes) + Active Speaker + Reload
-            val reloadGlow by animateColorAsState(
-                targetValue = if (isReadyForReload) activeCharacter.primaryGlow else CyberCyan,
-                label = "reload_icon_glow"
-            )
-
+            // Top Header Row: Live Oozaru Great Ape Logo (power-up aura + red glowing ON/OFF eyes) + Active Warrior + Next Pre-Saved Quote
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -345,197 +333,81 @@ fun VegetaQuoteCard(
                     LiveOozaruAvatar(
                         primaryGlow = activeCharacter.primaryGlow,
                         secondaryGlow = activeCharacter.secondaryGlow,
-                        isSpeaking = isSpeaking,
-                        isReadyForReload = isReadyForReload,
+                        isSpeaking = false,
+                        isReadyForReload = false,
+                        isLive = isLive,
                         onClick = onTapOozaruLogo
                     )
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "OOZARU",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFF1E38)
-                        )
-                        Text(
-                            text = when (voiceState) {
-                                is VoicePlaybackState.Synthesizing -> "${activeCharacter.displayName} · Preparing voice..."
-                                is VoicePlaybackState.Playing -> "${activeCharacter.displayName} · Speaking..."
-                                is VoicePlaybackState.Error -> voiceState.message
-                                VoicePlaybackState.Idle -> activeCharacter.displayName
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                            color = when (voiceState) {
-                                is VoicePlaybackState.Error -> MaterialTheme.colorScheme.error
-                                is VoicePlaybackState.Playing -> activeCharacter.primaryGlow
-                                else -> activeCharacter.primaryGlow
-                            }
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (isSpeaking) {
-                        VoiceWaveformBars(isActive = true)
-                        Spacer(modifier = Modifier.width(4.dp))
-                    } else if (isSynthesizing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = activeCharacter.primaryGlow
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isReadyForReload) activeCharacter.primaryGlow.copy(alpha = 0.22f)
-                                else Color.Transparent
-                            )
-                            .border(
-                                width = if (isReadyForReload) 1.4.dp else 0.dp,
-                                color = if (isReadyForReload) activeCharacter.primaryGlow else Color.Transparent,
-                                shape = CircleShape
-                            )
-                            .testTag("refresh_quote_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.cd_refresh_quote),
-                            tint = reloadGlow,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-            }
-
-            // Quote Content Area
-            when (quoteState) {
-                is QuoteUiState.ReadyForReload -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.5.dp)
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(activeCharacter.primaryGlow, activeCharacter.secondaryGlow)
-                                    )
-                                )
-                        )
-                        Text(
-                            text = "${quoteState.characterName} selected — press reload for quote",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontStyle = FontStyle.Italic,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = OnBackgroundMuted
-                        )
-                    }
-                }
-
-                is QuoteUiState.Idle, is QuoteUiState.Loading -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = activeCharacter.primaryGlow
-                        )
-                        Text(
-                            text = "Summoning ${activeCharacter.displayName}...",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                            color = OnBackgroundMuted
-                        )
-                    }
-                }
-
-                is QuoteUiState.Streaming -> {
-                    QuoteTextBlock(quote = quoteState.quote, isSpeaking = isSpeaking)
-                }
-
-                is QuoteUiState.Success -> {
-                    QuoteTextBlock(quote = quoteState.quote, isSpeaking = isSpeaking)
-                }
-
-                is QuoteUiState.Error -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = quoteState.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        TextButton(
-                            onClick = onRefresh,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Text("Retry AI Quote", color = CyberCyan)
-                        }
-                    }
-                }
-            }
-
-            // Active stop pill only while voice is actively playing (never shows tap-to-play hint)
-            if (isSpeaking) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFF1E38).copy(alpha = 0.22f))
-                            .border(
-                                width = 1.dp,
-                                color = Color(0xFFFF1E38),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Stop,
-                                contentDescription = null,
-                                tint = Color(0xFFFF1E38),
-                                modifier = Modifier.size(14.dp)
-                            )
                             Text(
-                                text = "STOP",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                text = "OOZARU",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFFF1E38)
                             )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(CyberCyan.copy(alpha = 0.14f))
+                                    .border(0.8.dp, CyberCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "OFFLINE · ${quoteState.indexInVault}/${quoteState.totalInVault}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                                    color = CyberCyan
+                                )
+                            }
                         }
+                        Text(
+                            text = activeCharacter.displayName,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = activeCharacter.primaryGlow
+                        )
                     }
                 }
+
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(CyberCyan.copy(alpha = 0.12f))
+                        .border(
+                            width = 1.dp,
+                            color = CyberCyan.copy(alpha = 0.45f),
+                            shape = CircleShape
+                        )
+                        .testTag("refresh_quote_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.cd_refresh_quote),
+                        tint = CyberCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
+
+            // Pre-saved Offline Quote Content Area
+            QuoteTextBlock(quote = quoteState.quote)
         }
     }
 }
 
 @Composable
 private fun QuoteTextBlock(
-    quote: String,
-    isSpeaking: Boolean
+    quote: String
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -549,8 +421,7 @@ private fun QuoteTextBlock(
                 .clip(RoundedCornerShape(4.dp))
                 .background(
                     Brush.verticalGradient(
-                        if (isSpeaking) listOf(Color(0xFFFF1E38), CyberCyan)
-                        else listOf(CyberCyan, Color(0xFFFF1E38))
+                        listOf(CyberCyan, Color(0xFFFF1E38))
                     )
                 )
         )
@@ -711,8 +582,11 @@ fun GoalCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         PriorityBadge(priority = goal.priority)
                     }
-                    val dateRangeSubtitle = remember(goal.startDate, goal.endDate, goalWithProgress.totalDays) {
-                        "${formatDateLabel(goal.startDate)} — ${formatDateLabel(goal.endDate)} (${goalWithProgress.totalDays} Days)"
+                    val scheduleSummary = remember(goal.activeDaysMask) {
+                        WeekdaySchedule.formatSummary(goal.activeDaysMask)
+                    }
+                    val dateRangeSubtitle = remember(goal.startDate, goal.endDate, goalWithProgress.totalDays, scheduleSummary) {
+                        "${formatDateLabel(goal.startDate)} — ${formatDateLabel(goal.endDate)} · ${goalWithProgress.totalDays} active days · $scheduleSummary"
                     }
                     Text(
                         text = dateRangeSubtitle,
@@ -734,7 +608,7 @@ fun GoalCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${goalWithProgress.completedDays.size} / ${goalWithProgress.totalDays} days conquered",
+                            text = "${goalWithProgress.completedDays.size} / ${goalWithProgress.totalDays} scheduled days conquered",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                             color = OnBackgroundMuted
                         )
@@ -755,9 +629,11 @@ fun GoalCard(
                     )
                 }
 
-                // Horizontal Scrollable Checkboxes Row (Date Lock vs Flexible per habit)
-                val today = LocalDate.now()
+                // Horizontal Scrollable Checkboxes Row (Only Active Scheduled Weekdays; Rest Days Excluded)
+                val today = remember { LocalDate.now() }
+                val haptic = LocalHapticFeedback.current
                 val isDateLocked = goal.lockToCurrentDate
+                val scheduledIndices = goalWithProgress.scheduledDayIndices
                 val parsedStart = remember(goal.startDate) {
                     try {
                         LocalDate.parse(goal.startDate)
@@ -765,18 +641,38 @@ fun GoalCard(
                         null
                     }
                 }
-                val todayIndex = remember(parsedStart, goalWithProgress.totalDays, today) {
-                    if (parsedStart != null) {
-                        val diff = java.time.temporal.ChronoUnit.DAYS.between(parsedStart, today).toInt()
-                        if (diff in 0 until goalWithProgress.totalDays) diff else -1
+                val parsedEnd = remember(goal.endDate) {
+                    try {
+                        LocalDate.parse(goal.endDate)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val isRestDayToday = remember(parsedStart, parsedEnd, today, goal.activeDaysMask) {
+                    parsedStart != null &&
+                        parsedEnd != null &&
+                        !today.isBefore(parsedStart) &&
+                        !today.isAfter(parsedEnd) &&
+                        !WeekdaySchedule.isActive(goal.activeDaysMask, today.dayOfWeek)
+                }
+                val scrollTargetSlot = remember(parsedStart, scheduledIndices, today) {
+                    if (parsedStart != null && scheduledIndices.isNotEmpty()) {
+                        val todayOffset = java.time.temporal.ChronoUnit.DAYS.between(parsedStart, today).toInt()
+                        val exactPos = scheduledIndices.indexOf(todayOffset)
+                        if (exactPos >= 0) {
+                            exactPos
+                        } else {
+                            val nextPos = scheduledIndices.indexOfFirst { it > todayOffset }
+                            if (nextPos >= 0) nextPos else scheduledIndices.lastIndex
+                        }
                     } else {
                         -1
                     }
                 }
                 val checklistState = rememberLazyListState()
-                LaunchedEffect(goal.id, todayIndex) {
-                    if (todayIndex > 0) {
-                        checklistState.scrollToItem((todayIndex - 1).coerceAtLeast(0))
+                LaunchedEffect(goal.id, scrollTargetSlot) {
+                    if (scrollTargetSlot > 0) {
+                        checklistState.scrollToItem((scrollTargetSlot - 1).coerceAtLeast(0))
                     }
                 }
 
@@ -789,9 +685,9 @@ fun GoalCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "DAILY CHECKLIST",
+                            text = if (isRestDayToday) "DAILY CHECKLIST · REST DAY TODAY" else "DAILY CHECKLIST",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = OnBackgroundMuted
+                            color = if (isRestDayToday) SaiyanGold else OnBackgroundMuted
                         )
                         Text(
                             text = if (isDateLocked) "TODAY ONLY" else "ANY DATE",
@@ -807,7 +703,7 @@ fun GoalCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         items(
-                            count = goalWithProgress.totalDays,
+                            items = scheduledIndices,
                             key = { it },
                             contentType = { "day_checkbox" }
                         ) { dayIndex ->
@@ -827,6 +723,7 @@ fun GoalCard(
                                 accentColor = accentColor,
                                 onToggle = {
                                     if (isEditable) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleDay(dayIndex, !isChecked)
                                     }
                                 }
@@ -1089,12 +986,13 @@ fun DayCheckboxItem(
 ) {
     val scale by animateFloatAsState(
         targetValue = if (isChecked && isEditable) 1.05f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.6f),
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 900f),
         label = "checkbox_scale"
     )
 
     val containerBg by animateColorAsState(
         targetValue = if (isChecked) accentColor else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(120),
         label = "checkbox_bg"
     )
 
@@ -1104,6 +1002,7 @@ fun DayCheckboxItem(
             isToday -> Color.White
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
+        animationSpec = tween(120),
         label = "checkbox_text"
     )
 
@@ -1183,11 +1082,12 @@ fun DayCheckboxItem(
     }
 }
 
+private val MMM_DD_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd")
+
 fun formatDateLabel(dateStr: String): String {
     return try {
         val date = LocalDate.parse(dateStr)
-        val formatter = DateTimeFormatter.ofPattern("MMM dd")
-        date.format(formatter)
+        date.format(MMM_DD_FORMATTER)
     } catch (e: Exception) {
         dateStr
     }

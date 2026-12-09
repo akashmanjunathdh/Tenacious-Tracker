@@ -18,5 +18,6 @@ data class Goal(
     val isWeightTracker: Boolean = false,
     val targetWeight: Float? = null,
     val weightUnit: String = "kg",
-    val lockToCurrentDate: Boolean = true
+    val lockToCurrentDate: Boolean = true,
+    val activeDaysMask: Int = WeekdaySchedule.ALL_DAYS_MASK
 )

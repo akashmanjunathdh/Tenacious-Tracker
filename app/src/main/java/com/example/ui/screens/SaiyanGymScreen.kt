@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,8 +59,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,8 +71,10 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ui.components.FastBitmapVault
+import com.example.ui.components.FastDrawableImage
 import com.example.ui.components.RgbNeonCard
-import com.example.ui.components.rememberRealtimeCycle
+import com.example.ui.components.rememberRealtimeElapsedMs
 import com.example.ui.theme.BackgroundDark
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.OnBackgroundMuted
@@ -208,17 +210,73 @@ private val DBZ_GYM_ROSTER: List<DbzGymPhysique> = listOf(
         primaryColor = Color(0xFFFF1744),
         secondaryColor = Color(0xFFFF9100),
         imageRes = R.drawable.img_gym_jiren_1796745944298
+    ),
+    DbzGymPhysique(
+        id = "baki",
+        name = "Baki Hanma",
+        formTitle = "DEMON BACK GRAPPLER",
+        physiqueFocus = "Razor-Shredded Core · Explosive Grappler Conditioning",
+        signatureLift = "Heavy Iron Dumbbell Curls",
+        motivationQuote = "Outtrain every scar. Push your body until even gravity hesitates.",
+        primaryColor = Color(0xFFFF2A44),
+        secondaryColor = Color(0xFFFF8A65),
+        imageRes = R.drawable.img_gym_baki_1796795584561
+    ),
+    DbzGymPhysique(
+        id = "jack",
+        name = "Jack Hanma",
+        formTitle = "CYBORG TITAN",
+        physiqueFocus = "Gargantuan Mass · Vascular Arms & Traps",
+        signatureLift = "Bar-Bending Raw Deadlift",
+        motivationQuote = "Eat the iron. Bite through the pain. Grow bigger than every limit.",
+        primaryColor = Color(0xFFFFAB00),
+        secondaryColor = Color(0xFFFF1744),
+        imageRes = R.drawable.img_gym_jack_1796795584859
+    ),
+    DbzGymPhysique(
+        id = "yujiro",
+        name = "Yujiro Hanma",
+        formTitle = "THE OGRE",
+        physiqueFocus = "Apex Demon Back · Absolute Physical Dominance",
+        signatureLift = "Colossal Iron Overhead Press",
+        motivationQuote = "Strength asks no permission — crush the weight until the room trembles.",
+        primaryColor = Color(0xFFFF1744),
+        secondaryColor = Color(0xFFD50000),
+        imageRes = R.drawable.img_gym_yujiro_1796795583788
+    ),
+    DbzGymPhysique(
+        id = "toji",
+        name = "Toji Fushiguro",
+        formTitle = "HEAVENLY RESTRICTION",
+        physiqueFocus = "Peak-Human V-Taper · Lethal Athletic Aesthetics",
+        signatureLift = "Chained Heavy Iron Plate Carry",
+        motivationQuote = "Zero shortcuts, zero excuses — just pure lethal physical perfection.",
+        primaryColor = Color(0xFF00E5FF),
+        secondaryColor = Color(0xFF7C4DFF),
+        imageRes = R.drawable.img_gym_toji_1796795584685
     )
 )
 
+/**
+ * Quietly decodes downsampled Gym thumbnails & initial posters on Dispatchers.IO so opening
+ * the Gym tab and swiping through all 14 warriors is 0ms instant at locked 120fps.
+ */
+suspend fun prewarmGymAssets(context: Context) {
+    val thumbIds = DBZ_GYM_ROSTER.map { it.imageRes }
+    FastBitmapVault.prewarm(context, thumbIds, maxPx = 160, opaque = true)
+    FastBitmapVault.prewarm(context, thumbIds.take(3), maxPx = 760, opaque = true)
+}
+
 @Composable
 fun SaiyanGymScreen(
+    isTabActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val roster = DBZ_GYM_ROSTER
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { roster.size })
     val rosterListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var liveAuraMotion by remember { mutableStateOf(true) }
     var autoCycleEnabled by remember { mutableStateOf(false) }
@@ -230,35 +288,43 @@ fun SaiyanGymScreen(
         label = "gym_active_accent"
     )
 
-    // Keep the quick-jump thumbnail strip scrolled to match the active carousel card
+    // Keep thumbnail strip synced + proactively pre-decode adjacent posters off the main thread
     LaunchedEffect(pagerState.currentPage) {
+        val current = pagerState.currentPage
         rosterListState.animateScrollToItem(
-            index = (pagerState.currentPage - 1).coerceAtLeast(0)
+            index = (current - 1).coerceAtLeast(0)
         )
+        val nearbyIds = buildList {
+            for (delta in -1..2) {
+                val idx = current + delta
+                if (idx in roster.indices) add(roster[idx].imageRes)
+            }
+        }
+        FastBitmapVault.prewarm(context, nearbyIds, maxPx = 760, opaque = true)
     }
 
-    // Optional hands-free gym bench slideshow mode
-    LaunchedEffect(autoCycleEnabled) {
-        while (autoCycleEnabled) {
+    // Optional hands-free gym bench slideshow mode (auto-pauses when off-tab)
+    LaunchedEffect(autoCycleEnabled, isTabActive) {
+        while (autoCycleEnabled && isTabActive) {
             delay(4800L)
             val nextPage = (pagerState.currentPage + 1) % roster.size
             pagerState.animateScrollToPage(nextPage)
         }
     }
 
-    // Real-time 120fps vsync clocks for subtle live aura & breathing poster motion
-    val zoomAnim = rememberRealtimeCycle(
-        periodMs = 6200L,
-        isActive = liveAuraMotion,
-        initialValue = 1.0f,
-        targetValue = 1.08f,
-        reverse = true,
-        easing = FastOutSlowInEasing
-    )
-    val emberAnim = rememberRealtimeCycle(
-        periodMs = 2400L,
-        isActive = liveAuraMotion
-    )
+    // Single shared 120fps vsync clock (pauses automatically when Gym tab is not visible)
+    val gymElapsedMs = rememberRealtimeElapsedMs(isActive = isTabActive && liveAuraMotion)
+    val zoomValueProvider = remember(gymElapsedMs) {
+        {
+            val period = 6200L
+            val pos = gymElapsedMs.value % (period * 2L)
+            val raw = if (pos <= period) pos.toFloat() / period else 1f - ((pos - period).toFloat() / period)
+            1.0f + 0.08f * FastOutSlowInEasing.transform(raw.coerceIn(0f, 1f))
+        }
+    }
+    val emberPhaseProvider = remember(gymElapsedMs) {
+        { (gymElapsedMs.value % 2400L).toFloat() / 2400f }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -298,7 +364,7 @@ fun SaiyanGymScreen(
                         )
                     }
                     Text(
-                        text = "${pagerState.currentPage + 1} / ${roster.size} · DBZ PHYSIQUE MOTIVATION",
+                        text = "${pagerState.currentPage + 1} / ${roster.size} · TITAN PHYSIQUE MOTIVATION",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = activeAccent
                     )
@@ -398,9 +464,9 @@ fun SaiyanGymScreen(
                     DbzPhysiquePosterCard(
                         warrior = warrior,
                         isCurrentPage = isCurrentPage,
-                        liveAuraMotion = liveAuraMotion,
-                        zoomValueProvider = { zoomAnim.value },
-                        emberPhaseProvider = { emberAnim.value },
+                        liveAuraMotion = liveAuraMotion && isTabActive,
+                        zoomValueProvider = zoomValueProvider,
+                        emberPhaseProvider = emberPhaseProvider,
                         onExpandFullScreen = { fullScreenIndex = page }
                     )
                 }
@@ -440,7 +506,7 @@ fun SaiyanGymScreen(
         item(key = "gym_character_roster_strip", contentType = "roster_strip") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "ALL DBZ WARRIORS",
+                    text = "ALL WARRIORS",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = OnBackgroundMuted,
                     modifier = Modifier.padding(horizontal = 20.dp)
@@ -481,9 +547,10 @@ fun SaiyanGymScreen(
                                         shape = RoundedCornerShape(16.dp)
                                     )
                             ) {
-                                Image(
-                                    painter = painterResource(id = warrior.imageRes),
+                                FastDrawableImage(
+                                    resId = warrior.imageRes,
                                     contentDescription = warrior.name,
+                                    maxPx = 160,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -602,15 +669,16 @@ fun SaiyanGymScreen(
                 ) { page ->
                     val warrior = roster[page]
                     Box(modifier = Modifier.fillMaxSize()) {
-                        Image(
-                            painter = painterResource(id = warrior.imageRes),
+                        FastDrawableImage(
+                            resId = warrior.imageRes,
                             contentDescription = "${warrior.name} gym physique",
+                            maxPx = 1080,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     if (liveAuraMotion && page == modalPagerState.currentPage) {
-                                        val z = zoomAnim.value
+                                        val z = zoomValueProvider()
                                         scaleX = z
                                         scaleY = z
                                     }
@@ -695,10 +763,11 @@ private fun DbzPhysiquePosterCard(
                 .background(SurfaceLighter)
                 .clickable { onExpandFullScreen() }
         ) {
-            // Bundled 3:4 DBZ Physique Artwork with subtle 120fps GPU breathing motion
-            Image(
-                painter = painterResource(id = warrior.imageRes),
+            // Bundled 3:4 DBZ Physique Artwork (off-main-thread RGB_565 decoded) with 120fps GPU zoom
+            FastDrawableImage(
+                resId = warrior.imageRes,
                 contentDescription = "${warrior.name} ${warrior.formTitle} gym physique",
+                maxPx = 760,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()

@@ -103,3 +103,30 @@ fun rememberRealtimeCycle(
 
     return state
 }
+
+/**
+ * Single shared Choreographer vsync elapsed-millisecond clock.
+ * Use this instead of multiple [rememberRealtimeCycle] calls in the same composable so
+ * multi-layer animations (aura + breath + eye glow + sparks) share ONE frame callback.
+ */
+@Composable
+fun rememberRealtimeElapsedMs(
+    isActive: Boolean = true
+): State<Long> {
+    val elapsedMs = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) return@LaunchedEffect
+        var startNanos = -1L
+        val resumeOffsetMs = elapsedMs.longValue
+        while (true) {
+            val ms = withFrameNanos { frameNanos ->
+                if (startNanos < 0L) startNanos = frameNanos
+                resumeOffsetMs + ((frameNanos - startNanos).coerceAtLeast(0L) / 1_000_000L)
+            }
+            elapsedMs.longValue = ms
+        }
+    }
+
+    return elapsedMs
+}

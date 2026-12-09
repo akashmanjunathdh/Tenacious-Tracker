@@ -1,21 +1,20 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -24,10 +23,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonRed
@@ -136,78 +137,52 @@ fun RgbLaserStrip(
 }
 
 /**
- * Dark obsidian mountain emblem framed by a static Red & Blue neon border ring.
- * Uses [drawWithCache] so vector paths and brushes are allocated once per size.
+ * Dark-theme Goku neon crest framed by a static Red & Cyan neon border ring.
  */
 @Composable
 fun MountainLogo(
     modifier: Modifier = Modifier,
     accentColor: Color = NeonRed
 ) {
+    val ringBrush = remember { Brush.linearGradient(colors = StaticBorderColors) }
     Box(
-        modifier = modifier.drawWithCache {
-            val width = size.width
-            val height = size.height
-
-            val bgPath = Path().apply {
-                moveTo(width * 0.24f, height * 0.74f)
-                lineTo(width * 0.58f, height * 0.40f)
-                lineTo(width * 0.86f, height * 0.74f)
-                close()
-            }
-            val fgPath = Path().apply {
-                moveTo(width * 0.14f, height * 0.78f)
-                lineTo(width * 0.45f, height * 0.30f)
-                lineTo(width * 0.76f, height * 0.78f)
-                close()
-            }
-            val ridgePath = Path().apply {
-                moveTo(width * 0.45f, height * 0.30f)
-                lineTo(width * 0.45f, height * 0.78f)
-                lineTo(width * 0.76f, height * 0.78f)
-                close()
-            }
-            val ringBrush = Brush.linearGradient(
-                colors = StaticBorderColors,
-                start = Offset.Zero,
-                end = Offset(width, height)
-            )
-            val ringRadius = width / 2f - 1.5.dp.toPx()
-            val ringStroke = Stroke(width = 2.4.dp.toPx())
-            val auraCenter = Offset(width * 0.5f, height * 0.48f)
-            val sunCenter = Offset(width * 0.52f, height * 0.44f)
-
-            onDrawBehind {
-                drawCircle(color = Color(0xFF101117), radius = width / 2f)
-                drawCircle(color = NeonRed.copy(alpha = 0.28f), radius = width * 0.32f, center = auraCenter)
-                drawCircle(color = NeonRed.copy(alpha = 0.9f), radius = width * 0.13f, center = sunCenter)
-                drawPath(path = bgPath, color = Color(0xFF232634))
-                drawPath(path = fgPath, color = Color(0xFF0A0B10))
-                drawPath(path = ridgePath, color = ElectricBlue.copy(alpha = 0.32f))
-                drawCircle(brush = ringBrush, radius = ringRadius, style = ringStroke)
-            }
-        }
-    )
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0xFF070912))
+            .border(
+                width = 2.dp,
+                brush = ringBrush,
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        FastDrawableImage(
+            resId = R.drawable.img_goku_app_logo_1796795581596,
+            contentDescription = "Goku dark theme app logo",
+            maxPx = 180,
+            contentScale = ContentScale.Crop,
+            placeholderColor = Color(0xFF070912),
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+        )
+    }
 }
 
 /**
  * Draw-phase-only 120fps Red & Blue energy equalizer bars displayed while voice is speaking.
- * Reads animation state inside DrawScope so zero recompositions or relayouts occur per frame.
+ * Uses real-time Choreographer vsync clock so it works even with system animations disabled.
  */
 @Composable
 fun VoiceWaveformBars(
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "voice_wave")
-    val phaseState = infiniteTransition.animateFloat(
+    val phaseState = rememberRealtimeCycle(
+        periodMs = 700L,
+        isActive = isActive,
         initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
+        targetValue = (2.0 * PI).toFloat()
     )
 
     Canvas(

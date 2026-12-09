@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,27 +51,22 @@ fun LiveOozaruAvatar(
     isReadyForReload: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isLive: Boolean = true,
     badgeSize: Dp = 58.dp,
     auraCanvasSize: Dp = 78.dp
 ) {
-    // Real-time 120fps vsync clocks — stay alive even if phone has "Remove animations" or Battery Saver ON
-    val auraPhase = rememberRealtimeCycle(
-        periodMs = if (isSpeaking) 900L else 1350L
-    )
-    val breathPhase = rememberRealtimeCycle(
-        periodMs = if (isSpeaking) 750L else 1900L,
-        reverse = true,
-        easing = FastOutSlowInEasing
-    )
-    val eyePulsePhase = rememberRealtimeCycle(
-        periodMs = if (isSpeaking) 950L else 1700L
-    )
-    val lightningPhase = rememberRealtimeCycle(
-        periodMs = 480L
-    )
+    // Single shared 120fps vsync clock (4x fewer frame callbacks than separate clocks)
+    // Automatically pauses when Home tab is not visible or splash is showing.
+    val elapsedMsState = rememberRealtimeElapsedMs(isActive = isLive)
+    val auraPeriod = if (isSpeaking) 900L else 1350L
+    val breathPeriod = if (isSpeaking) 750L else 1900L
+    val eyePeriod = if (isSpeaking) 950L else 1700L
 
     val flamePath = remember { Path() }
     val boltPath = remember { Path() }
+    val borderBrush = remember(primaryGlow, secondaryGlow) {
+        Brush.linearGradient(listOf(primaryGlow, secondaryGlow))
+    }
 
     Box(
         modifier = modifier
@@ -84,9 +77,16 @@ fun LiveOozaruAvatar(
     ) {
         // Layer 1: Outer Roaring DBZ Power-Up Ki Aura (behind & extending past circular badge)
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val phase = auraPhase.value
-            val breath = breathPhase.value
-            val boltTick = lightningPhase.value
+            val ms = elapsedMsState.value
+            val phase = (ms % auraPeriod).toFloat() / auraPeriod.toFloat()
+            val breathPos = ms % (breathPeriod * 2L)
+            val rawBreath = if (breathPos <= breathPeriod) {
+                breathPos.toFloat() / breathPeriod.toFloat()
+            } else {
+                1f - ((breathPos - breathPeriod).toFloat() / breathPeriod.toFloat())
+            }
+            val breath = FastOutSlowInEasing.transform(rawBreath.coerceIn(0f, 1f))
+            val boltTick = (ms % 480L).toFloat() / 480f
             val intensity = if (isSpeaking) 1.32f else if (isReadyForReload) 1.15f else 1.0f
 
             val cx = size.width / 2f
@@ -251,7 +251,7 @@ fun LiveOozaruAvatar(
                 .clip(CircleShape)
                 .border(
                     width = if (isSpeaking || isReadyForReload) 2.2.dp else 1.7.dp,
-                    brush = Brush.linearGradient(listOf(primaryGlow, secondaryGlow)),
+                    brush = borderBrush,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -261,27 +261,36 @@ fun LiveOozaruAvatar(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val b = breathPhase.value
+                        val ms = elapsedMsState.value
+                        val breathPos = ms % (breathPeriod * 2L)
+                        val rawBreath = if (breathPos <= breathPeriod) {
+                            breathPos.toFloat() / breathPeriod.toFloat()
+                        } else {
+                            1f - ((breathPos - breathPeriod).toFloat() / breathPeriod.toFloat())
+                        }
+                        val b = FastOutSlowInEasing.transform(rawBreath.coerceIn(0f, 1f))
                         val liveScale = 1.11f + b * 0.055f + (if (isSpeaking) 0.045f else 0f)
                         scaleX = liveScale
                         scaleY = liveScale
                         if (isSpeaking) {
-                            // Subtle primal vibration while speaking
-                            translationX = sin(auraPhase.value * 2f * PI * 7f).toFloat() * 1.1f
-                            translationY = cos(auraPhase.value * 2f * PI * 5f).toFloat() * 0.9f
+                            val aPhase = (ms % auraPeriod).toFloat() / auraPeriod.toFloat()
+                            translationX = sin(aPhase * 2f * PI * 7f).toFloat() * 1.1f
+                            translationY = cos(aPhase * 2f * PI * 5f).toFloat() * 0.9f
                         }
                     }
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_oozaru_logo_1796662927071),
+                FastDrawableImage(
+                    resId = R.drawable.img_oozaru_logo_1796662927071,
                     contentDescription = stringResource(R.string.cd_speak_quote),
+                    maxPx = 180,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
 
                 // Red Glowing ON/OFF Eyes Overlay precisely anchored to Oozaru's eyes
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val rawWave = (sin((eyePulsePhase.value * 2.0 * PI) - PI / 2.0).toFloat() * 0.5f + 0.5f)
+                    val eyePhase = (elapsedMsState.value % eyePeriod).toFloat() / eyePeriod.toFloat()
+                    val rawWave = (sin((eyePhase * 2.0 * PI) - PI / 2.0).toFloat() * 0.5f + 0.5f)
                     // Distinct OFF beat (dimmed dark) -> fierce blazing crimson ON surge!
                     val eyeOnIntensity = rawWave.toDouble().pow(1.45).toFloat().coerceIn(0f, 1f)
 

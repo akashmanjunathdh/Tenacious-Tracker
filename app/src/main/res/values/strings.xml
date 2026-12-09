@@ -1,15 +1,25 @@
 <resources>
     <string name="app_name">Tenacious Tracker</string>
     <string name="nav_home">Home</string>
+    <string name="nav_food">Food</string>
     <string name="nav_dashboard">Dashboard</string>
     <string name="nav_create">Create</string>
     <string name="nav_gym">Gym</string>
     <string name="action_skip_intro">SKIP</string>
     <string name="cd_splash_art">Celestial dragon and twin warrior energy auras over dark peaks</string>
     <string name="cd_replay_intro">Play energy attack charge sound</string>
-    <string name="cd_refresh_quote">Generate new AI quote</string>
-    <string name="cd_speak_quote">Oozaru Great Ape voice</string>
+    <string name="cd_refresh_quote">Show next pre-saved offline quote</string>
+    <string name="cd_speak_quote">Oozaru Great Ape emblem</string>
     <string name="cd_delete_goal">Delete goal</string>
-    <string name="cd_gym_artwork">AI generated Super Saiyan gym motivation artwork</string>
-    <string name="cd_generate_gym_visual">Generate new AI Super Saiyan gym motivation visual</string>
+    <string name="cd_gym_artwork">Anime warrior gym motivation artwork</string>
+    <string name="cd_generate_gym_visual">Switch warrior gym motivation visual</string>
+    <string name="cd_prev_day">Previous day</string>
+    <string name="cd_next_day">Next day</string>
+    <string name="cd_macro_targets">Edit daily macro targets</string>
+    <string name="cd_add_food">Log food item</string>
+    <string name="cd_delete_food_log">Delete food entry</string>
+    <string name="cd_clear_search">Clear food search</string>
+    <string name="cd_close_food_picker">Close food picker</string>
+    <string name="cd_decrease_qty">Decrease quantity</string>
+    <string name="cd_increase_qty">Increase quantity</string>
 </resources>

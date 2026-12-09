@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.WeekdaySchedule
 import com.example.ui.GoalWithProgress
 import com.example.ui.components.RgbNeonCard
 import com.example.ui.theme.CyberCyan
@@ -66,6 +67,7 @@ import com.example.ui.theme.ShenronEmerald
 import com.example.ui.theme.SurfaceLighter
 import com.example.ui.theme.UltraViolet
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -73,7 +75,10 @@ import kotlin.math.sin
 
 private data class DailyMomentumPoint(
     val label: String,
-    val count: Int
+    val completed: Int,
+    val scheduled: Int,
+    val scorePct: Float,
+    val isRestDay: Boolean
 )
 
 @Composable
@@ -95,7 +100,7 @@ fun DashboardScreen(
         goalsWithProgress.count { it.progressPercentage >= 0.999f }
     }
     val bestStreak = remember(goalsWithProgress) {
-        goalsWithProgress.maxOfOrNull { computeLongestConsecutiveDays(it.completedDays) } ?: 0
+        goalsWithProgress.maxOfOrNull { computeLongestScheduledStreak(it) } ?: 0
     }
     val last7Days = remember(goalsWithProgress) {
         computeLast7DaysMomentum(goalsWithProgress)
@@ -261,7 +266,7 @@ private fun PowerLevelHeroCard(
 ) {
     val animatedSweep by animateFloatAsState(
         targetValue = overallProgress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
         label = "power_gauge_sweep"
     )
     val pct = (animatedSweep * 100).toInt()
@@ -288,53 +293,59 @@ private fun PowerLevelHeroCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Circular RGB Power Gauge
+            // Circular RGB Power Gauge (cached brushes & strokes)
             Box(
                 modifier = Modifier.size(134.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 12.dp.toPx()
-                    val inset = stroke / 2f + 4.dp.toPx()
-                    val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                    val topLeft = Offset(inset, inset)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val stroke = 12.dp.toPx()
+                            val strokeStyle = Stroke(width = stroke, cap = StrokeCap.Round)
+                            val inset = stroke / 2f + 4.dp.toPx()
+                            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                            val topLeft = Offset(inset, inset)
+                            val tipRadius = 4.dp.toPx()
+                            val arcBrush = Brush.linearGradient(colors = RgbSpectrumColors)
 
-                    // Background Track
-                    drawArc(
-                        color = SurfaceLighter,
-                        startAngle = 135f,
-                        sweepAngle = 270f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
+                            onDrawBehind {
+                                drawArc(
+                                    color = SurfaceLighter,
+                                    startAngle = 135f,
+                                    sweepAngle = 270f,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = strokeStyle
+                                )
 
-                    // Glowing Red & Blue Progress Arc
-                    val sweepDeg = 270f * animatedSweep
-                    if (sweepDeg > 0.5f) {
-                        drawArc(
-                            brush = Brush.linearGradient(colors = RgbSpectrumColors),
-                            startAngle = 135f,
-                            sweepAngle = sweepDeg,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
+                                val sweepDeg = 270f * animatedSweep
+                                if (sweepDeg > 0.5f) {
+                                    drawArc(
+                                        brush = arcBrush,
+                                        startAngle = 135f,
+                                        sweepAngle = sweepDeg,
+                                        useCenter = false,
+                                        topLeft = topLeft,
+                                        size = arcSize,
+                                        style = strokeStyle
+                                    )
 
-                        // Glowing orb at the tip of the arc
-                        val rad = (135f + sweepDeg) * (PI / 180.0)
-                        val r = arcSize.width / 2f
-                        val tipX = center.x + (r * cos(rad)).toFloat()
-                        val tipY = center.y + (r * sin(rad)).toFloat()
-                        drawCircle(
-                            color = Color.White,
-                            radius = 4.dp.toPx(),
-                            center = Offset(tipX, tipY)
-                        )
-                    }
-                }
+                                    val rad = (135f + sweepDeg) * (PI / 180.0)
+                                    val r = arcSize.width / 2f
+                                    val tipX = center.x + (r * cos(rad)).toFloat()
+                                    val tipY = center.y + (r * sin(rad)).toFloat()
+                                    drawCircle(
+                                        color = Color.White,
+                                        radius = tipRadius,
+                                        center = Offset(tipX, tipY)
+                                    )
+                                }
+                            }
+                        }
+                )
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -450,60 +461,65 @@ private fun GoalProgressBarGraphCard(
                 )
             }
 
-            // Vertical Neon Column Bar Chart Canvas (top 6 goals side-by-side)
-            val displayed = goalsWithProgress.take(6)
+            // Vertical Neon Column Bar Chart (GPU-cached paths, dashes & brushes)
+            val displayed = remember(goalsWithProgress) { goalsWithProgress.take(6) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Canvas(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(148.dp)
-                ) {
-                    val h = size.height
-                    val w = size.width
-                    val count = displayed.size.coerceAtLeast(1)
+                        .drawWithCache {
+                            val h = size.height
+                            val w = size.width
+                            val count = displayed.size.coerceAtLeast(1)
+                            val gridDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                            val gridStroke = 1.dp.toPx()
+                            val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                            val slotWidth = w / count
+                            val barWidth = (slotWidth * 0.48f).coerceIn(18.dp.toPx(), 42.dp.toPx())
+                            val minBarH = 6.dp.toPx()
+                            val barData = displayed.mapIndexed { idx, item ->
+                                val accent = HabitColors.getOrElse(item.goal.colorIndex) { HabitColors[0] }
+                                val barLeft = slotWidth * idx + (slotWidth - barWidth) / 2f
+                                val pct = item.progressPercentage.coerceIn(0f, 1f)
+                                val barHeight = (h * pct).coerceAtLeast(minBarH)
+                                val brush = Brush.verticalGradient(
+                                    colors = listOf(accent, accent.copy(alpha = 0.45f)),
+                                    startY = h - barHeight,
+                                    endY = h
+                                )
+                                Triple(barLeft, barHeight, brush)
+                            }
+                            val levels = floatArrayOf(0.25f, 0.5f, 0.75f, 1f)
 
-                    // Horizontal reference gridlines (25%, 50%, 75%, 100%)
-                    listOf(0.25f, 0.5f, 0.75f, 1f).forEach { level ->
-                        val y = h * (1f - level)
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.08f),
-                            start = Offset(0f, y),
-                            end = Offset(w, y),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
-                        )
-                    }
-
-                    val slotWidth = w / count
-                    val barWidth = (slotWidth * 0.48f).coerceIn(18.dp.toPx(), 42.dp.toPx())
-
-                    displayed.forEachIndexed { idx, item ->
-                        val accent = HabitColors.getOrElse(item.goal.colorIndex) { HabitColors[0] }
-                        val barLeft = slotWidth * idx + (slotWidth - barWidth) / 2f
-                        val pct = item.progressPercentage.coerceIn(0f, 1f)
-                        val barHeight = (h * pct).coerceAtLeast(6.dp.toPx())
-
-                        // Dark track pillar
-                        drawRoundRect(
-                            color = SurfaceLighter,
-                            topLeft = Offset(barLeft, 0f),
-                            size = Size(barWidth, h),
-                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                        )
-
-                        // Glowing filled bar
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(accent, accent.copy(alpha = 0.45f)),
-                                startY = h - barHeight,
-                                endY = h
-                            ),
-                            topLeft = Offset(barLeft, h - barHeight),
-                            size = Size(barWidth, barHeight),
-                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                        )
-                    }
-                }
+                            onDrawBehind {
+                                for (level in levels) {
+                                    val y = h * (1f - level)
+                                    drawLine(
+                                        color = Color.White.copy(alpha = 0.08f),
+                                        start = Offset(0f, y),
+                                        end = Offset(w, y),
+                                        strokeWidth = gridStroke,
+                                        pathEffect = gridDash
+                                    )
+                                }
+                                for ((barLeft, barHeight, brush) in barData) {
+                                    drawRoundRect(
+                                        color = SurfaceLighter,
+                                        topLeft = Offset(barLeft, 0f),
+                                        size = Size(barWidth, h),
+                                        cornerRadius = corner
+                                    )
+                                    drawRoundRect(
+                                        brush = brush,
+                                        topLeft = Offset(barLeft, h - barHeight),
+                                        size = Size(barWidth, barHeight),
+                                        cornerRadius = corner
+                                    )
+                                }
+                            }
+                        }
+                )
 
                 // X-axis Labels below vertical bars
                 Row(
@@ -605,8 +621,6 @@ private fun GoalProgressBarGraphCard(
 private fun WeeklyMomentumChartCard(
     points: List<DailyMomentumPoint>
 ) {
-    val maxVal = (points.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
-
     RgbNeonCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -628,7 +642,7 @@ private fun WeeklyMomentumChartCard(
                     color = Color.White
                 )
                 Text(
-                    text = "Habits checked off per day over the last 7 days",
+                    text = "Daily consistency across scheduled active days (rest days protected)",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                     color = OnBackgroundMuted
                 )
@@ -646,6 +660,7 @@ private fun WeeklyMomentumChartCard(
                         val chartH = h - topPad - bottomPad
                         val gridStroke = 1.dp.toPx()
                         val lineStroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        val restRingStroke = Stroke(width = 2.dp.toPx())
                         val haloR = 7.dp.toPx()
                         val coreR = 3.5.dp.toPx()
 
@@ -653,7 +668,7 @@ private fun WeeklyMomentumChartCard(
                             val stepX = w / (points.size - 1).toFloat()
                             points.mapIndexed { i, pt ->
                                 val x = i * stepX
-                                val frac = pt.count.toFloat() / maxVal.toFloat()
+                                val frac = pt.scorePct.coerceIn(0f, 1f)
                                 val y = topPad + chartH * (1f - frac)
                                 Offset(x, y)
                             }
@@ -705,26 +720,42 @@ private fun WeeklyMomentumChartCard(
                                 drawPath(path = fillPath, brush = areaBrush)
                                 drawPath(path = linePath, brush = strokeBrush, style = lineStroke)
                                 coords.forEachIndexed { idx, pt ->
-                                    val nodeColor = if (idx == coords.lastIndex) SaiyanGold else CyberCyan
-                                    drawCircle(color = nodeColor.copy(alpha = 0.35f), radius = haloR, center = pt)
-                                    drawCircle(color = Color.White, radius = coreR, center = pt)
+                                    val dayPoint = points[idx]
+                                    if (dayPoint.isRestDay) {
+                                        drawCircle(color = SaiyanGold.copy(alpha = 0.24f), radius = haloR, center = pt)
+                                        drawCircle(color = SurfaceLighter, radius = coreR, center = pt)
+                                        drawCircle(color = SaiyanGold, radius = coreR, center = pt, style = restRingStroke)
+                                    } else {
+                                        val nodeColor = if (idx == coords.lastIndex) SaiyanGold else CyberCyan
+                                        drawCircle(color = nodeColor.copy(alpha = 0.35f), radius = haloR, center = pt)
+                                        drawCircle(color = Color.White, radius = coreR, center = pt)
+                                    }
                                 }
                             }
                         }
                     }
             )
 
-            // Day labels + check-in counts
+            // Day labels + scheduled consistency % (or REST on protected rest days)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 points.forEachIndexed { idx, pt ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val valueText = when {
+                            pt.isRestDay -> "REST"
+                            pt.scheduled == 0 -> "—"
+                            else -> "${(pt.scorePct * 100).toInt()}%"
+                        }
                         Text(
-                            text = "${pt.count}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = if (idx == points.lastIndex) SaiyanGold else CyberCyan
+                            text = valueText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = when {
+                                pt.isRestDay -> SaiyanGold
+                                idx == points.lastIndex -> SaiyanGold
+                                else -> CyberCyan
+                            }
                         )
                         Text(
                             text = pt.label,
@@ -1089,51 +1120,113 @@ private fun BodyWeightTrendCard(
     }
 }
 
-private fun computeLongestConsecutiveDays(completedDays: Set<Int>): Int {
-    if (completedDays.isEmpty()) return 0
-    val sorted = completedDays.sorted()
-    var best = 1
-    var current = 1
-    for (i in 1 until sorted.size) {
-        if (sorted[i] == sorted[i - 1] + 1) {
+/**
+ * Computes the longest consecutive streak of completed SCHEDULED active days for a tracker.
+ * Planned Rest Days (e.g., Sundays off) sit cleanly between scheduled workout days and NEVER
+ * break an unbroken streak!
+ */
+private fun computeLongestScheduledStreak(item: GoalWithProgress): Int {
+    if (item.completedDays.isEmpty()) return 0
+    if (item.goal.isWeightTracker || item.goal.isSingular || item.scheduledDayIndices.isEmpty()) {
+        val sorted = item.completedDays.sorted()
+        var best = 1
+        var current = 1
+        for (i in 1 until sorted.size) {
+            if (sorted[i] == sorted[i - 1] + 1) {
+                current++
+                if (current > best) best = current
+            } else {
+                current = 1
+            }
+        }
+        return best
+    }
+
+    var best = 0
+    var current = 0
+    for (scheduledIdx in item.scheduledDayIndices) {
+        if (scheduledIdx in item.completedDays) {
             current++
             if (current > best) best = current
         } else {
-            current = 1
+            current = 0
         }
     }
     return best
 }
 
+/**
+ * Computes 7-day scheduled consistency % so planned Rest Days (e.g., Sundays off from Gym)
+ * NEVER cause an artificial dip to 0% on the Dashboard momentum curve:
+ * - On days with scheduled habits: `completed / scheduled` (100% if all scheduled habits are hit).
+ * - On pure Rest Days (active habits exist across this date, but all of them have today marked
+ *   as a Rest Day): smoothly bridges across the surrounding active consistency and displays "REST".
+ */
 private fun computeLast7DaysMomentum(goalsWithProgress: List<GoalWithProgress>): List<DailyMomentumPoint> {
     val today = LocalDate.now()
-    val countsByDate = mutableMapOf<LocalDate, Int>()
+    val dates = (6 downTo 0).map { daysAgo -> today.minusDays(daysAgo.toLong()) }
 
-    for (item in goalsWithProgress) {
-        if (item.goal.isWeightTracker) {
-            for (entry in item.weightEntries) {
-                try {
-                    val d = LocalDate.parse(entry.date)
-                    countsByDate[d] = (countsByDate[d] ?: 0) + 1
-                } catch (_: Exception) {
+    val rawPoints = dates.mapIndexed { idx, d ->
+        var scheduled = 0
+        var completed = 0
+        var hasHabitInRangeResting = false
+
+        for (item in goalsWithProgress) {
+            val goal = item.goal
+            if (goal.isWeightTracker) {
+                if (item.weightEntries.any { it.date == d.toString() }) {
+                    scheduled++
+                    completed++
+                }
+            } else if (goal.isSingular) {
+                val start = try { LocalDate.parse(goal.startDate) } catch (_: Exception) { null }
+                if (start == d && 0 in item.completedDays) {
+                    scheduled++
+                    completed++
+                }
+            } else {
+                val start = try { LocalDate.parse(goal.startDate) } catch (_: Exception) { null }
+                val end = try { LocalDate.parse(goal.endDate) } catch (_: Exception) { null }
+                if (start != null && end != null && !d.isBefore(start) && !d.isAfter(end)) {
+                    if (WeekdaySchedule.isActive(goal.activeDaysMask, d.dayOfWeek)) {
+                        scheduled++
+                        val dayIdx = ChronoUnit.DAYS.between(start, d).toInt()
+                        if (dayIdx in item.completedDays) {
+                            completed++
+                        }
+                    } else {
+                        hasHabitInRangeResting = true
+                    }
                 }
             }
-        } else {
-            val start = try {
-                LocalDate.parse(item.goal.startDate)
-            } catch (_: Exception) {
-                today
-            }
-            for (dayIndex in item.completedDays) {
-                val d = start.plusDays(dayIndex.toLong())
-                countsByDate[d] = (countsByDate[d] ?: 0) + 1
-            }
         }
+
+        val isRestDay = scheduled == 0 && hasHabitInRangeResting
+        val rawScore = if (scheduled > 0) (completed.toFloat() / scheduled.toFloat()).coerceIn(0f, 1f) else 0f
+        val label = if (idx == dates.lastIndex) "TODAY" else d.dayOfWeek.name.take(3)
+        DailyMomentumPoint(
+            label = label,
+            completed = completed,
+            scheduled = scheduled,
+            scorePct = rawScore,
+            isRestDay = isRestDay
+        )
     }
 
-    return (6 downTo 0).map { daysAgo ->
-        val d = today.minusDays(daysAgo.toLong())
-        val label = if (daysAgo == 0) "TODAY" else d.dayOfWeek.name.take(3)
-        DailyMomentumPoint(label = label, count = countsByDate[d] ?: 0)
+    // Smoothly bridge pure Rest Days so taking a planned Sunday rest never creates a false dip
+    return rawPoints.mapIndexed { idx, pt ->
+        if (!pt.isRestDay) {
+            pt
+        } else {
+            val prevActive = rawPoints.take(idx).lastOrNull { it.scheduled > 0 }?.scorePct
+            val nextActive = rawPoints.drop(idx + 1).firstOrNull { it.scheduled > 0 }?.scorePct
+            val bridgedScore = when {
+                prevActive != null && nextActive != null -> (prevActive + nextActive) * 0.5f
+                prevActive != null -> prevActive
+                nextActive != null -> nextActive
+                else -> 1f
+            }
+            pt.copy(scorePct = bridgedScore)
+        }
     }
 }

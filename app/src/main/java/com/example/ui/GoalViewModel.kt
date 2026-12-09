@@ -7,10 +7,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
 import com.example.data.Goal
 import com.example.data.GoalRepository
+import com.example.data.WeekdaySchedule
 import com.example.data.WeightEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -23,7 +26,8 @@ data class GoalWithProgress(
     val totalDays: Int,
     val completedDays: Set<Int>,
     val progressPercentage: Float,
-    val weightEntries: List<WeightEntry> = emptyList()
+    val weightEntries: List<WeightEntry> = emptyList(),
+    val scheduledDayIndices: List<Int> = emptyList()
 )
 
 class GoalViewModel(application: Application) : AndroidViewModel(application) {
@@ -53,18 +57,43 @@ class GoalViewModel(application: Application) : AndroidViewModel(application) {
                     progressPercentage = pct,
                     weightEntries = entries
                 )
-            } else {
-                val total = if (goal.isSingular) 1 else calculateTotalDays(goal.startDate, goal.endDate)
+            } else if (goal.isSingular) {
                 val completed = progressMap[goal.id]
-                    ?.filter { it.isCompleted && it.dayIndex < total }
+                    ?.filter { it.isCompleted && it.dayIndex == 0 }
+                    ?.map { it.dayIndex }
+                    ?.toSet() ?: emptySet()
+                val pct = if (completed.contains(0)) 1f else 0f
+                GoalWithProgress(
+                    goal = goal,
+                    totalDays = 1,
+                    completedDays = completed,
+                    progressPercentage = pct,
+                    scheduledDayIndices = listOf(0)
+                )
+            } else {
+                val scheduled = WeekdaySchedule.scheduledDayIndices(
+                    startDateStr = goal.startDate,
+                    endDateStr = goal.endDate,
+                    activeDaysMask = goal.activeDaysMask
+                )
+                val scheduledSet = scheduled.toSet()
+                val total = scheduled.size
+                val completed = progressMap[goal.id]
+                    ?.filter { it.isCompleted && it.dayIndex in scheduledSet }
                     ?.map { it.dayIndex }
                     ?.toSet() ?: emptySet()
 
-                val pct = if (total > 0) completed.size.toFloat() / total else 0f
-                GoalWithProgress(goal, total, completed, pct)
+                val pct = if (total > 0) completed.size.toFloat() / total.toFloat() else 0f
+                GoalWithProgress(
+                    goal = goal,
+                    totalDays = total,
+                    completedDays = completed,
+                    progressPercentage = pct,
+                    scheduledDayIndices = scheduled
+                )
             }
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -77,7 +106,8 @@ class GoalViewModel(application: Application) : AndroidViewModel(application) {
         colorIndex: Int,
         isSingular: Boolean = false,
         priority: Int = 2,
-        lockToCurrentDate: Boolean = true
+        lockToCurrentDate: Boolean = true,
+        activeDaysMask: Int = WeekdaySchedule.ALL_DAYS_MASK
     ) {
         viewModelScope.launch {
             val nextOrder = (goalsWithProgress.value.maxOfOrNull { it.goal.sortOrder } ?: 0) + 1
@@ -90,7 +120,8 @@ class GoalViewModel(application: Application) : AndroidViewModel(application) {
                     isSingular = isSingular,
                     priority = priority.coerceIn(1, 4),
                     sortOrder = nextOrder,
-                    lockToCurrentDate = lockToCurrentDate
+                    lockToCurrentDate = lockToCurrentDate,
+                    activeDaysMask = if (isSingular) WeekdaySchedule.ALL_DAYS_MASK else activeDaysMask
                 )
             )
         }
@@ -174,9 +205,11 @@ class GoalViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleDay(goalId: Long, dayIndex: Int, isCompleted: Boolean) {
-        val goal = goalsWithProgress.value.find { it.goal.id == goalId }?.goal
-        if (goal != null && !goal.isSingular && !goal.isWeightTracker && goal.lockToCurrentDate) {
-            if (!isDayEditableToday(goal.startDate, dayIndex)) return
+        val goalWithProgress = goalsWithProgress.value.find { it.goal.id == goalId }
+        val goal = goalWithProgress?.goal
+        if (goal != null && !goal.isSingular && !goal.isWeightTracker) {
+            if (dayIndex !in goalWithProgress.scheduledDayIndices) return
+            if (goal.lockToCurrentDate && !isDayEditableToday(goal.startDate, dayIndex)) return
         }
         viewModelScope.launch {
             if (isCompleted) {
