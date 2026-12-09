@@ -1,0 +1,6 @@
+{
+  "name": "Tenacious Tracker",
+  "description": "A sleek, dark-themed Habit and Goal Tracker with local persistence, checkbox tracking, and minimalist design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

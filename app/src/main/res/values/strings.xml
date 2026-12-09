@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Tenacious Tracker</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_create">Create</string>
+    <string name="nav_gym">Gym</string>
+    <string name="action_skip_intro">SKIP</string>
+    <string name="cd_splash_art">Celestial dragon and twin warrior energy auras over dark peaks</string>
+    <string name="cd_replay_intro">Play energy attack charge sound</string>
+    <string name="cd_refresh_quote">Generate new AI quote</string>
+    <string name="cd_speak_quote">Oozaru Great Ape voice</string>
+    <string name="cd_delete_goal">Delete goal</string>
+    <string name="cd_gym_artwork">AI generated Super Saiyan gym motivation artwork</string>
+    <string name="cd_generate_gym_visual">Generate new AI Super Saiyan gym motivation visual</string>
+</resources>
