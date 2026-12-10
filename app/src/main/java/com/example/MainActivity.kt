@@ -45,9 +45,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,39 +68,51 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ai.VegetaQuoteViewModel
-import com.example.audio.DbzSoundEngine
-import com.example.audio.EnergyAttack
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.ai.CoachQuoteViewModel
+import com.example.audio.CombatUiSfx
+import com.example.audio.UiCombatSfxPlayer
+import com.example.social.AccountGateState
+import com.example.social.GymSocialRepository
+import com.example.social.GymSocialViewModel
+import com.example.social.SocialUiState
+import com.example.social.WarriorSessionPrefs
+import com.example.social.authStateFlow
+import com.example.social.deleteAuthUserAndSignOut
+import com.example.social.signOutGoogleAccount
 import com.example.ui.FoodViewModel
 import com.example.ui.GoalViewModel
-import com.example.ui.components.EnergyAuraLightOverlay
+import com.example.ui.GoalWithProgress
 import com.example.ui.components.RgbLaserStrip
-import com.example.ui.components.rememberRealtimeProgress
 import com.example.ui.screens.CreateTrackerScreen
 import com.example.ui.screens.DashboardScreen
-import com.example.ui.screens.DbzLaunchSplashScreen
 import com.example.ui.screens.FoodScreen
+import com.example.ui.screens.GoogleSignInScreen
+import com.example.ui.screens.GymCommunityContent
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.SaiyanGymScreen
+import com.example.ui.screens.LaunchSplashScreen
+import com.example.ui.screens.SuperAdminConsoleDialog
+import com.example.ui.screens.TitanGymScreen
+import com.example.ui.screens.WarriorCredentialsGateScreen
 import com.example.ui.screens.prewarmGymAssets
+import com.example.ui.theme.ApexGold
 import com.example.ui.theme.BackgroundDark
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.NeonRed
 import com.example.ui.theme.OnBackgroundMuted
-import com.example.ui.theme.SaiyanGold
-import com.example.ui.theme.ShenronEmerald
 import com.example.ui.theme.SurfaceDark
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import com.example.ui.theme.TitanEmerald
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
 
 enum class AppTab(
     val labelRes: Int,
@@ -115,13 +128,6 @@ enum class AppTab(
         accent = ElectricBlue,
         testTagName = "nav_tab_home"
     ),
-    FOOD(
-        labelRes = R.string.nav_food,
-        selectedIcon = Icons.Filled.Restaurant,
-        unselectedIcon = Icons.Outlined.Restaurant,
-        accent = ShenronEmerald,
-        testTagName = "nav_tab_food"
-    ),
     DASHBOARD(
         labelRes = R.string.nav_dashboard,
         selectedIcon = Icons.Filled.Insights,
@@ -136,11 +142,18 @@ enum class AppTab(
         accent = CyberCyan,
         testTagName = "nav_tab_create"
     ),
+    FOOD(
+        labelRes = R.string.nav_food,
+        selectedIcon = Icons.Filled.Restaurant,
+        unselectedIcon = Icons.Outlined.Restaurant,
+        accent = TitanEmerald,
+        testTagName = "nav_tab_food"
+    ),
     GYM(
         labelRes = R.string.nav_gym,
         selectedIcon = Icons.Filled.FitnessCenter,
         unselectedIcon = Icons.Outlined.FitnessCenter,
-        accent = SaiyanGold,
+        accent = ApexGold,
         testTagName = "nav_tab_gym"
     )
 }
@@ -204,49 +217,90 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun TenaciousTrackerRoot(
+fun TenaciousTrackerRoot() {
+    var showLaunchSplash by remember { mutableStateOf(true) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundDark)
+    ) {
+        // Core app launches straight into offline-ready mode — no mandatory sign-in gate
+        OfflineFirstTrackerHost(
+            isSplashVisible = showLaunchSplash
+        )
+
+        // Minimal silent dark-theme logo launch transition with diagonal light sweep
+        AnimatedVisibility(
+            visible = showLaunchSplash,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            LaunchSplashScreen(
+                onFinished = { showLaunchSplash = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberScopedSocialViewModel(
+    currentUserId: String,
+    googleDisplayName: String
+): GymSocialViewModel {
+    return viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                GymSocialViewModel(
+                    repository = GymSocialRepository(db),
+                    currentUserId = currentUserId,
+                    googleDisplayName = googleDisplayName,
+                    sessionPrefs = WarriorSessionPrefs(app)
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun OfflineFirstTrackerHost(
+    isSplashVisible: Boolean,
     goalViewModel: GoalViewModel = viewModel(),
-    quoteViewModel: VegetaQuoteViewModel = viewModel(),
+    quoteViewModel: CoachQuoteViewModel = viewModel(),
     foodViewModel: FoodViewModel = viewModel()
 ) {
+    val auth = remember { Firebase.auth }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+
     val goalsWithProgress by goalViewModel.goalsWithProgress.collectAsStateWithLifecycle()
-    val activeCharacter by quoteViewModel.activeCharacter.collectAsStateWithLifecycle()
     val quoteState by quoteViewModel.quoteState.collectAsStateWithLifecycle()
     val foodUiState by foodViewModel.uiState.collectAsStateWithLifecycle()
 
-    var currentTab by remember { mutableStateOf(AppTab.HOME) }
-    var visitedTabs by remember { mutableStateOf(setOf(AppTab.HOME)) }
-    var showLaunchSplash by remember { mutableStateOf(true) }
-    var activeEnergyAttack by remember { mutableStateOf<EnergyAttack?>(null) }
-    var isAttackUnleashing by remember { mutableStateOf(false) }
-    var attackEventId by remember { mutableStateOf(0) }
-    var nextAttackIndex by remember { mutableStateOf(0) }
-
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val energySoundEngine = remember { DbzSoundEngine() }
-    var energySoundJob by remember { mutableStateOf<Job?>(null) }
-    var attackPhaseJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            attackPhaseJob?.cancel()
-            energySoundJob?.cancel()
-            energySoundEngine.stop()
-        }
+    val computedFitnessScore = remember(goalsWithProgress) {
+        100L + goalsWithProgress.sumOf { it.completedDays.size }.toLong() * 75L
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var visitedTabs by remember { mutableStateOf(setOf(AppTab.HOME)) }
 
-    // Background pre-warmer after launch splash: pre-synthesizes next energy attack audio (<2ms tap)
-    // and pre-decodes downsampled Gym thumbnails & initial posters off the main thread (0ms Gym tab)
-    LaunchedEffect(showLaunchSplash) {
-        if (!showLaunchSplash) {
-            launch {
-                val firstAttack = EnergyAttack.entries[nextAttackIndex % EnergyAttack.entries.size]
-                energySoundEngine.prewarmEnergyAttack(firstAttack)
-            }
+    var socialBadgeText by remember(currentUser?.uid) { mutableStateOf<String?>(null) }
+    var pendingRequestsCount by remember(currentUser?.uid) { mutableIntStateOf(0) }
+
+    // Background pre-warmer: pre-decodes downsampled Gym thumbnails & initial posters off the main thread
+    LaunchedEffect(isSplashVisible) {
+        if (!isSplashVisible) {
+            UiCombatSfxPlayer.prewarmAll()
             launch {
                 prewarmGymAssets(context)
             }
@@ -254,17 +308,9 @@ fun TenaciousTrackerRoot(
     }
 
     // Back button from secondary tabs returns cleanly to Home
-    BackHandler(enabled = !showLaunchSplash && currentTab != AppTab.HOME) {
+    BackHandler(enabled = !isSplashVisible && currentTab != AppTab.HOME) {
         currentTab = AppTab.HOME
     }
-
-    // Real-time 120fps GPU-only impact screen shake synchronized to each DBZ attack's timing
-    // (immune to Android "Remove animations" / Battery Saver ANIMATOR_DURATION_SCALE = 0x)
-    val shakeProgress = rememberRealtimeProgress(
-        triggerKey = attackEventId,
-        durationMs = activeEnergyAttack?.durationMs ?: 0L,
-        isActive = activeEnergyAttack != null
-    )
 
     Box(
         modifier = Modifier
@@ -274,76 +320,6 @@ fun TenaciousTrackerRoot(
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val attack = activeEnergyAttack
-                    val p = shakeProgress.value
-                    if (attack != null && p > 0f && p < 1f) {
-                        val blastStart = attack.blastStartFraction
-                        val ampDp = when (attack) {
-                            EnergyAttack.KAMEHAMEHA -> {
-                                if (p >= blastStart) {
-                                    val bp = ((p - blastStart) / (1f - blastStart)).coerceIn(0f, 1f)
-                                    7.5f * (1f - bp).toDouble().pow(0.75).toFloat()
-                                } else {
-                                    val cp = (p / blastStart).coerceIn(0f, 1f)
-                                    1.6f * cp * cp
-                                }
-                            }
-                            EnergyAttack.FINAL_FLASH -> {
-                                if (p >= blastStart) {
-                                    val bp = ((p - blastStart) / (1f - blastStart)).coerceIn(0f, 1f)
-                                    10.5f * (1f - bp).toDouble().pow(0.65).toFloat()
-                                } else {
-                                    val cp = (p / blastStart).coerceIn(0f, 1f)
-                                    2.6f * cp * cp
-                                }
-                            }
-                            EnergyAttack.SPIRIT_BOMB -> {
-                                if (p >= blastStart) {
-                                    val bp = ((p - blastStart) / (1f - blastStart)).coerceIn(0f, 1f)
-                                    if (bp >= 0.42f) {
-                                        val imp = ((bp - 0.42f) / 0.58f).coerceIn(0f, 1f)
-                                        11.5f * (1f - imp).toDouble().pow(1.25).toFloat()
-                                    } else {
-                                        2.8f * (bp / 0.42f)
-                                    }
-                                } else {
-                                    0.7f * (p / blastStart)
-                                }
-                            }
-                            EnergyAttack.GALICK_GUN -> {
-                                if (p >= blastStart) {
-                                    val bp = ((p - blastStart) / (1f - blastStart)).coerceIn(0f, 1f)
-                                    8.0f * (1f - bp).toDouble().pow(0.8).toFloat()
-                                } else {
-                                    val cp = (p / blastStart).coerceIn(0f, 1f)
-                                    1.8f * cp * cp
-                                }
-                            }
-                            EnergyAttack.SOLAR_FLARE -> {
-                                if (p >= blastStart) {
-                                    val bp = ((p - blastStart) / (1f - blastStart)).coerceIn(0f, 1f)
-                                    5.5f * (1f - bp).toDouble().pow(2.4).toFloat()
-                                } else 0f
-                            }
-                            EnergyAttack.HAKAI -> {
-                                if (p >= blastStart) {
-                                    val bp = ((p - blastStart) / (1f - blastStart)).coerceIn(0f, 1f)
-                                    5.0f * (1f - bp).toDouble().pow(1.4).toFloat()
-                                } else {
-                                    1.2f * (p / blastStart)
-                                }
-                            }
-                        }
-                        if (ampDp > 0.05f) {
-                            val ampPx = ampDp * density
-                            val freqX = if (attack == EnergyAttack.GALICK_GUN) 58.0 else 44.0
-                            val freqY = if (attack == EnergyAttack.FINAL_FLASH) 52.0 else 37.0
-                            translationX = (sin(p * 2.0 * PI * freqX) * ampPx).toFloat()
-                            translationY = (cos(p * 2.0 * PI * freqY) * ampPx * 0.78f).toFloat()
-                        }
-                    }
-                }
                 .testTag("main_scaffold"),
             containerColor = BackgroundDark,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -388,115 +364,19 @@ fun TenaciousTrackerRoot(
                             when (tab) {
                                 AppTab.HOME -> HomeScreen(
                                     goalsWithProgress = goalsWithProgress,
-                                    activeCharacter = activeCharacter,
                                     quoteState = quoteState,
-                                    activeEnergyAttack = activeEnergyAttack,
-                                    isAttackUnleashing = isAttackUnleashing,
-                                    isTabActive = isSelected && !showLaunchSplash,
-                                    onCycleCharacter = {
-                                        attackPhaseJob?.cancel()
-                                        energySoundJob?.cancel()
-                                        energySoundEngine.stop()
-                                        activeEnergyAttack = null
-                                        isAttackUnleashing = false
-                                        val totalDone = goalsWithProgress.sumOf { it.completedDays.size }
-                                        val totalPossible = goalsWithProgress.sumOf { it.totalDays }
-                                        val pct = if (totalPossible > 0) (totalDone * 100) / totalPossible else 0
-                                        quoteViewModel.cycleCharacter(overallProgressPct = pct)
-                                    },
-                                    onRefreshQuote = {
-                                        attackPhaseJob?.cancel()
-                                        energySoundJob?.cancel()
-                                        energySoundEngine.stop()
-                                        activeEnergyAttack = null
-                                        isAttackUnleashing = false
-                                        val totalDone = goalsWithProgress.sumOf { it.completedDays.size }
-                                        val totalPossible = goalsWithProgress.sumOf { it.totalDays }
-                                        val pct = if (totalPossible > 0) (totalDone * 100) / totalPossible else 0
-                                        quoteViewModel.nextOfflineQuote(overallProgressPct = pct)
-                                    },
+                                    onRefreshQuote = { quoteViewModel.nextOfflineQuote() },
                                     onToggleDay = { goalId, dayIndex, isChecked ->
+                                        if (isChecked) {
+                                            UiCombatSfxPlayer.play(CombatUiSfx.AURA_LOCK_IMPACT)
+                                        }
                                         goalViewModel.toggleDay(goalId, dayIndex, isChecked)
                                     },
                                     onLogWeight = { goalId, weight ->
+                                        UiCombatSfxPlayer.play(CombatUiSfx.POWER_FORGE_HIT)
                                         goalViewModel.logWeight(goalId, weight)
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Weight logged")
-                                        }
-                                    },
-                                    onTriggerEnergyAttack = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        attackPhaseJob?.cancel()
-                                        energySoundJob?.cancel()
-                                        energySoundEngine.stop()
-                                        val attacks = EnergyAttack.entries
-                                        val chosenAttack = attacks[nextAttackIndex % attacks.size]
-                                        val upcomingAttack = attacks[(nextAttackIndex + 1) % attacks.size]
-                                        nextAttackIndex = (nextAttackIndex + 1) % attacks.size
-                                        attackEventId += 1
-                                        isAttackUnleashing = false
-
-                                        // Launch pre-warmed DBZ energy sound in parallel (<2ms start)
-                                        energySoundJob = scope.launch {
-                                            energySoundEngine.playEnergyAttackSound(chosenAttack)
-                                        }
-                                        // Quietly pre-warm the NEXT queued attack in the background
-                                        scope.launch {
-                                            delay(250L)
-                                            energySoundEngine.prewarmEnergyAttack(upcomingAttack)
-                                        }
-
-                                        // Visual attack timer independently owns activeEnergyAttack for its full duration
-                                        attackPhaseJob = scope.launch {
-                                            activeEnergyAttack = chosenAttack
-                                            try {
-                                                val blastDelayMs = (chosenAttack.durationMs * chosenAttack.blastStartFraction).toLong()
-                                                delay(blastDelayMs)
-                                                if (activeEnergyAttack == chosenAttack) {
-                                                    isAttackUnleashing = true
-                                                }
-                                                val remainingMs = (chosenAttack.durationMs - blastDelayMs).coerceAtLeast(250L)
-                                                delay(remainingMs)
-                                            } finally {
-                                                if (activeEnergyAttack == chosenAttack) {
-                                                    activeEnergyAttack = null
-                                                    isAttackUnleashing = false
-                                                }
-                                            }
-                                        }
-                                    }
-                                )
-
-                                AppTab.FOOD -> FoodScreen(
-                                    uiState = foodUiState,
-                                    onPreviousDay = { foodViewModel.previousDay() },
-                                    onNextDay = { foodViewModel.nextDay() },
-                                    onJumpToday = { foodViewModel.jumpToToday() },
-                                    onLogPreSavedFood = { food, qty, meal ->
-                                        foodViewModel.logPreSavedFood(food, qty, meal)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Logged ${food.name}")
-                                        }
-                                    },
-                                    onLogCustomFood = { name, qty, unit, p, c, f, meal ->
-                                        foodViewModel.logCustomFood(name, qty, unit, p, c, f, meal)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Logged $name")
-                                        }
-                                    },
-                                    onUpdateEntry = { entry, newQty, newMeal ->
-                                        foodViewModel.updateEntryQuantity(entry, newQty, newMeal)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Updated ${entry.foodName}")
-                                        }
-                                    },
-                                    onDeleteLog = { id ->
-                                        foodViewModel.deleteLog(id)
-                                    },
-                                    onUpdateTargets = { p, c, f ->
-                                        foodViewModel.updateTargets(p, c, f)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Daily macro targets updated")
                                         }
                                     }
                                 )
@@ -512,6 +392,7 @@ fun TenaciousTrackerRoot(
                                 AppTab.CREATE -> CreateTrackerScreen(
                                     goalsWithProgress = goalsWithProgress,
                                     onCreateGoal = { name, startDate, endDate, colorIndex, isSingular, priority, lockToCurrentDate, activeDaysMask ->
+                                        UiCombatSfxPlayer.play(CombatUiSfx.POWER_FORGE_HIT)
                                         goalViewModel.addGoal(
                                             name = name,
                                             startDate = startDate,
@@ -524,10 +405,11 @@ fun TenaciousTrackerRoot(
                                         )
                                         currentTab = AppTab.HOME
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Tracker forged: $name")
+                                            snackbarHostState.showSnackbar("Tracker created: $name")
                                         }
                                     },
                                     onCreateWeightTracker = { name, unit, startWeight, targetWeight, colorIndex, priority ->
+                                        UiCombatSfxPlayer.play(CombatUiSfx.POWER_FORGE_HIT)
                                         goalViewModel.addWeightTracker(
                                             name = name,
                                             weightUnit = unit,
@@ -538,7 +420,7 @@ fun TenaciousTrackerRoot(
                                         )
                                         currentTab = AppTab.HOME
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Weight tracker forged: $name")
+                                            snackbarHostState.showSnackbar("Weight tracker created: $name")
                                         }
                                     },
                                     onUpdatePriority = { goalId, newPriority ->
@@ -558,8 +440,87 @@ fun TenaciousTrackerRoot(
                                     }
                                 )
 
-                                AppTab.GYM -> SaiyanGymScreen(
-                                    isTabActive = isSelected && !showLaunchSplash
+                                AppTab.FOOD -> FoodScreen(
+                                    uiState = foodUiState,
+                                    onPreviousDay = { foodViewModel.previousDay() },
+                                    onNextDay = { foodViewModel.nextDay() },
+                                    onJumpToday = { foodViewModel.jumpToToday() },
+                                    onSelectDate = { date -> foodViewModel.selectDate(date) },
+                                    onLogPreSavedFood = { food, qty, mealId ->
+                                        UiCombatSfxPlayer.play(CombatUiSfx.POWER_FORGE_HIT)
+                                        foodViewModel.logPreSavedFood(food, qty, mealId)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Logged ${food.name}")
+                                        }
+                                    },
+                                    onLogCustomFood = { name, qty, unit, p, c, f, mealId ->
+                                        UiCombatSfxPlayer.play(CombatUiSfx.POWER_FORGE_HIT)
+                                        foodViewModel.logCustomFood(name, qty, unit, p, c, f, mealId)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Logged $name")
+                                        }
+                                    },
+                                    onUpdateEntry = { entry, newQty, newMealId ->
+                                        foodViewModel.updateEntryQuantity(entry, newQty, newMealId)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Updated ${entry.foodName}")
+                                        }
+                                    },
+                                    onDeleteLog = { id ->
+                                        foodViewModel.deleteLog(id)
+                                    },
+                                    onAddMeal = { mealName ->
+                                        val added = foodViewModel.addMeal(mealName)
+                                        if (added != null) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Added meal: ${added.name}")
+                                            }
+                                        }
+                                    },
+                                    onDeleteMeal = { mealId ->
+                                        val label = foodUiState.meals.firstOrNull { it.id == mealId }?.name ?: "Meal"
+                                        foodViewModel.deleteMeal(mealId)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Deleted $label")
+                                        }
+                                    },
+                                    onRestoreDefaultMeals = {
+                                        foodViewModel.restoreDefaultMeals()
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Default meals restored")
+                                        }
+                                    },
+                                    onUpdateTargets = { p, c, f ->
+                                        foodViewModel.updateTargets(p, c, f)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Daily macro targets updated")
+                                        }
+                                    }
+                                )
+
+                                AppTab.GYM -> TitanGymScreen(
+                                    isTabActive = isSelected && !isSplashVisible,
+                                    socialBadgeText = socialBadgeText,
+                                    pendingRequestsCount = pendingRequestsCount,
+                                    socialHubContent = { slotModifier ->
+                                        val signedInUser = currentUser
+                                        if (signedInUser == null) {
+                                            GoogleSignInScreen(
+                                                onAuthSuccess = { /* AuthStateListener updates currentUser reactively */ },
+                                                embeddedInTab = true,
+                                                modifier = slotModifier
+                                            )
+                                        } else {
+                                            key(signedInUser.uid) {
+                                                AuthenticatedSocialHubSlot(
+                                                    currentUserId = signedInUser.uid,
+                                                    googleDisplayName = signedInUser.displayName ?: "",
+                                                    computedFitnessScore = computedFitnessScore,
+                                                    modifier = slotModifier
+                                                )
+                                            }
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -568,29 +529,245 @@ fun TenaciousTrackerRoot(
             }
         }
 
-        // Realistic App-Wide Energy Charge/Attack Aura Overlay
-        val auraActive = !showLaunchSplash && activeEnergyAttack != null
-        val auraPrimary = activeEnergyAttack?.primaryGlow ?: activeCharacter.primaryGlow
-        val auraSecondary = activeEnergyAttack?.secondaryGlow ?: activeCharacter.secondaryGlow
-        EnergyAuraLightOverlay(
-            isActive = auraActive,
-            primaryColor = auraPrimary,
-            secondaryColor = auraSecondary,
-            activeEnergyAttack = activeEnergyAttack,
-            attackEventId = attackEventId
-        )
-
-        // DBZ-Inspired Aesthetic Launch Animation Overlay + Distinct Launch Awakening Audio
-        AnimatedVisibility(
-            visible = showLaunchSplash,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            DbzLaunchSplashScreen(
-                onFinished = { showLaunchSplash = false }
-            )
+        // Only runs when signed in with Google; syncs shared goals for approved followers,
+        // forwards Social Hub snackbars, updates pending-request badge, and hosts Super Admin Console.
+        val signedInUser = currentUser
+        if (signedInUser != null) {
+            key(signedInUser.uid) {
+                AuthenticatedSocialSyncAndAdmin(
+                    currentUserId = signedInUser.uid,
+                    googleDisplayName = signedInUser.displayName ?: "",
+                    adminEmail = signedInUser.email.orEmpty(),
+                    goalsWithProgress = goalsWithProgress,
+                    computedFitnessScore = computedFitnessScore,
+                    snackbarHostState = snackbarHostState,
+                    onBadgeUpdate = { badge, pendingCount ->
+                        socialBadgeText = badge
+                        pendingRequestsCount = pendingCount
+                    }
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun AuthenticatedSocialSyncAndAdmin(
+    currentUserId: String,
+    googleDisplayName: String,
+    adminEmail: String,
+    goalsWithProgress: List<GoalWithProgress>,
+    computedFitnessScore: Long,
+    snackbarHostState: SnackbarHostState,
+    onBadgeUpdate: (badgeText: String?, pendingCount: Int) -> Unit
+) {
+    val socialViewModel = rememberScopedSocialViewModel(
+        currentUserId = currentUserId,
+        googleDisplayName = googleDisplayName
+    )
+
+    val gateState by socialViewModel.gateState.collectAsStateWithLifecycle()
+    val followingState by socialViewModel.followingState.collectAsStateWithLifecycle()
+    val followersState by socialViewModel.followersState.collectAsStateWithLifecycle()
+    val socialFeedback by socialViewModel.feedback.collectAsStateWithLifecycle()
+    val isSuperAdmin by socialViewModel.isSuperAdmin.collectAsStateWithLifecycle()
+    val adminConsoleOpen by socialViewModel.adminConsoleOpen.collectAsStateWithLifecycle()
+    val adminUsersState by socialViewModel.adminUsersState.collectAsStateWithLifecycle()
+    val isAdminActionBusy by socialViewModel.isAdminActionBusy.collectAsStateWithLifecycle()
+    val adminActionError by socialViewModel.adminActionError.collectAsStateWithLifecycle()
+
+    val isUnlocked = gateState is AccountGateState.Unlocked
+
+    LaunchedEffect(isUnlocked, followingState, followersState) {
+        if (!isUnlocked) {
+            onBadgeUpdate(null, 0)
+        } else {
+            val following = (followingState as? SocialUiState.Success)?.data.orEmpty()
+            val followers = (followersState as? SocialUiState.Success)?.data.orEmpty()
+            val acceptedFollowing = following.count { it.isAccepted }
+            val acceptedFollowers = followers.count { it.isAccepted }
+            val pendingIncoming = followers.count { it.isPending }
+            val badge = if (acceptedFollowing + acceptedFollowers > 0) {
+                "$acceptedFollowing/$acceptedFollowers"
+            } else {
+                null
+            }
+            onBadgeUpdate(badge, pendingIncoming)
+        }
+    }
+
+    LaunchedEffect(isUnlocked, computedFitnessScore) {
+        if (isUnlocked) {
+            socialViewModel.syncFitnessScoreIfChanged(computedFitnessScore)
+        }
+    }
+
+    LaunchedEffect(isUnlocked, goalsWithProgress) {
+        if (isUnlocked) {
+            socialViewModel.syncSharedGoalsIfChanged(goalsWithProgress)
+        }
+    }
+
+    LaunchedEffect(socialFeedback.message) {
+        val msg = socialFeedback.message
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            socialViewModel.clearFeedback()
+        }
+    }
+
+    if (isUnlocked && isSuperAdmin && adminConsoleOpen) {
+        SuperAdminConsoleDialog(
+            currentAdminUid = currentUserId,
+            adminEmail = adminEmail,
+            usersState = adminUsersState,
+            isBusy = isAdminActionBusy,
+            errorMessage = adminActionError,
+            onClearError = { socialViewModel.clearAdminActionError() },
+            onEditUser = { uid, username, displayName, bio, warriorId, fitnessScore, publicProfile, newPass, onDone ->
+                socialViewModel.adminEditUser(
+                    targetUserId = uid,
+                    targetUsername = username,
+                    displayName = displayName,
+                    bio = bio,
+                    favoriteWarriorId = warriorId,
+                    fitnessScore = fitnessScore,
+                    publicProfile = publicProfile,
+                    newPassword = newPass,
+                    onSuccess = onDone
+                )
+            },
+            onDeleteUser = { target, onDone ->
+                socialViewModel.adminDeleteUser(target, onSuccess = onDone)
+            },
+            onDismiss = { socialViewModel.closeAdminConsole() }
+        )
+    }
+}
+
+@Composable
+private fun AuthenticatedSocialHubSlot(
+    currentUserId: String,
+    googleDisplayName: String,
+    computedFitnessScore: Long,
+    modifier: Modifier = Modifier
+) {
+    val socialViewModel = rememberScopedSocialViewModel(
+        currentUserId = currentUserId,
+        googleDisplayName = googleDisplayName
+    )
+
+    val context = LocalContext.current
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val sessionPrefs = remember(context) { WarriorSessionPrefs(context) }
+    val scope = rememberCoroutineScope()
+
+    val handleSignOut: () -> Unit = {
+        sessionPrefs.clear()
+        signOutGoogleAccount(
+            credentialManager = credentialManager,
+            scope = scope
+        )
+    }
+
+    val gateState by socialViewModel.gateState.collectAsStateWithLifecycle()
+    val isAuthActionBusy by socialViewModel.isAuthActionBusy.collectAsStateWithLifecycle()
+    val authFormError by socialViewModel.authFormError.collectAsStateWithLifecycle()
+    val usernameCheckStatus by socialViewModel.usernameCheckStatus.collectAsStateWithLifecycle()
+
+    if (gateState !is AccountGateState.Unlocked) {
+        WarriorCredentialsGateScreen(
+            gateState = gateState,
+            isBusy = isAuthActionBusy,
+            errorMessage = authFormError,
+            usernameCheckStatus = usernameCheckStatus,
+            initialFitnessScore = computedFitnessScore,
+            onCheckUsername = { socialViewModel.checkUsernameAvailability(it) },
+            onRegister = { username, pass, confirm, display, bio, warriorId, score ->
+                socialViewModel.registerAccount(username, pass, confirm, display, bio, warriorId, score)
+            },
+            onUnlock = { username, pass ->
+                socialViewModel.unlockWithCredentials(username, pass)
+            },
+            onResetPassword = { newPass, confirm ->
+                socialViewModel.resetVaultPassword(newPass, confirm)
+            },
+            onRetryBootstrap = { socialViewModel.bootstrapAccount() },
+            onClearError = { socialViewModel.clearAuthFormError() },
+            onSignOut = handleSignOut,
+            embeddedInTab = true,
+            modifier = modifier
+        )
+        return
+    }
+
+    val myProfileState by socialViewModel.myProfileState.collectAsStateWithLifecycle()
+    val communityState by socialViewModel.communityProfilesState.collectAsStateWithLifecycle()
+    val followingState by socialViewModel.followingState.collectAsStateWithLifecycle()
+    val followersState by socialViewModel.followersState.collectAsStateWithLifecycle()
+    val pendingFollowUids by socialViewModel.pendingFollowUids.collectAsStateWithLifecycle()
+    val exactSearchResult by socialViewModel.exactSearchResult.collectAsStateWithLifecycle()
+    val isSearchingUsername by socialViewModel.isSearchingUsername.collectAsStateWithLifecycle()
+    val viewingFriendTarget by socialViewModel.viewingFriendTarget.collectAsStateWithLifecycle()
+    val friendGoalsState by socialViewModel.friendGoalsState.collectAsStateWithLifecycle()
+    val isDeletingAccount by socialViewModel.isDeletingAccount.collectAsStateWithLifecycle()
+    val deleteAccountError by socialViewModel.deleteAccountError.collectAsStateWithLifecycle()
+    val isSuperAdmin by socialViewModel.isSuperAdmin.collectAsStateWithLifecycle()
+
+    val myProfile = (myProfileState as? SocialUiState.Success)?.data
+        ?: (gateState as? AccountGateState.Unlocked)?.profile
+
+    GymCommunityContent(
+        currentUserId = currentUserId,
+        myProfile = myProfile,
+        communityState = communityState,
+        followingState = followingState,
+        followersState = followersState,
+        pendingFollowUids = pendingFollowUids,
+        exactSearchResult = exactSearchResult,
+        isSearchingUsername = isSearchingUsername,
+        viewingFriendTarget = viewingFriendTarget,
+        friendGoalsState = friendGoalsState,
+        onSearchExactUsername = { socialViewModel.searchExactUsername(it) },
+        onClearExactSearch = { socialViewModel.clearExactSearch() },
+        onToggleFollow = { target, hasExistingEdge, wasAccepted ->
+            socialViewModel.toggleFollow(target, hasExistingEdge, wasAccepted)
+        },
+        onUnfollowByUid = { uid, username, wasPending ->
+            socialViewModel.unfollowByUid(uid, username, wasPending)
+        },
+        onAcceptFollowRequest = { followerUid, followerUsername ->
+            socialViewModel.acceptFollowRequest(followerUid, followerUsername)
+        },
+        onDeclineOrRemoveFollower = { followerUid, followerUsername, wasPending ->
+            socialViewModel.declineOrRemoveFollower(followerUid, followerUsername, wasPending)
+        },
+        onViewFriendGoals = { target ->
+            socialViewModel.openFriendGoals(target)
+        },
+        onCloseFriendGoals = {
+            socialViewModel.closeFriendGoals()
+        },
+        onUpdateProfile = { name, bio, warriorId, publicProfile ->
+            socialViewModel.updateMyProfile(name, bio, warriorId, publicProfile)
+        },
+        onLockVault = { socialViewModel.lockVault() },
+        onSignOut = handleSignOut,
+        isDeletingAccount = isDeletingAccount,
+        deleteAccountError = deleteAccountError,
+        onClearDeleteError = { socialViewModel.clearDeleteAccountError() },
+        onDeleteAccount = { password ->
+            socialViewModel.deleteAccount(password) {
+                deleteAuthUserAndSignOut(
+                    credentialManager = credentialManager,
+                    scope = scope
+                )
+            }
+        },
+        isSuperAdmin = isSuperAdmin,
+        onOpenAdminConsole = { socialViewModel.openAdminConsole() },
+        modifier = modifier
+    )
 }
 
 @Composable

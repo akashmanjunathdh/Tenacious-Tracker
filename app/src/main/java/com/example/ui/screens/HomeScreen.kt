@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Refresh
@@ -67,24 +68,19 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ai.DbzCharacter
 import com.example.ai.OfflineQuoteUiState
-import com.example.audio.EnergyAttack
 import com.example.data.WeekdaySchedule
 import com.example.ui.GoalWithProgress
-import com.example.ui.components.LiveOozaruAvatar
 import com.example.ui.components.MountainLogo
 import com.example.ui.components.PriorityBadge
 import com.example.ui.components.RgbNeonCard
+import com.example.ui.theme.ApexGold
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.HabitColors
-import com.example.ui.theme.NeonRed
 import com.example.ui.theme.OnBackgroundMuted
-import com.example.ui.theme.SaiyanGold
+import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceLighter
-import com.example.ui.theme.UltraViolet
-import com.example.ui.theme.VegetaRoyalBlue
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -92,19 +88,14 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     goalsWithProgress: List<GoalWithProgress>,
-    activeCharacter: DbzCharacter,
     quoteState: OfflineQuoteUiState,
-    activeEnergyAttack: EnergyAttack?,
-    isAttackUnleashing: Boolean,
-    onCycleCharacter: () -> Unit,
     onRefreshQuote: () -> Unit,
     onToggleDay: (Long, Int, Boolean) -> Unit,
     onLogWeight: (Long, Float) -> Unit,
-    onTriggerEnergyAttack: () -> Unit,
-    isTabActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -112,25 +103,15 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Brand Header with Mountain Logo + Cycling Energy Attack Trigger
+        // Brand Header
         item(key = "home_header", contentType = "header") {
-            HeaderSection(
-                activeEnergyAttack = activeEnergyAttack,
-                isAttackUnleashing = isAttackUnleashing,
-                onTriggerEnergyAttack = onTriggerEnergyAttack
-            )
+            HeaderSection()
         }
 
-        // Pre-Saved Offline DBZ Character Quote Card with Live Oozaru Character Switcher
+        // Built-In Offline Daily Quote Card
         item(key = "home_quote", contentType = "quote") {
-            VegetaQuoteCard(
-                activeCharacter = activeCharacter,
+            DailyQuoteCard(
                 quoteState = quoteState,
-                isLive = isTabActive,
-                onTapOozaruLogo = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onCycleCharacter()
-                },
                 onRefresh = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onRefreshQuote()
@@ -202,106 +183,48 @@ fun HomeScreen(
 }
 
 @Composable
-fun HeaderSection(
-    activeEnergyAttack: EnergyAttack?,
-    isAttackUnleashing: Boolean,
-    onTriggerEnergyAttack: () -> Unit
-) {
-    val isCharging = activeEnergyAttack != null
-    val activeGlow = activeEnergyAttack?.primaryGlow ?: Color(0xFFFF1E38)
-
-    val pulseScale by animateFloatAsState(
-        targetValue = when {
-            isAttackUnleashing -> 1.18f
-            isCharging -> 1.10f
-            else -> 1.0f
-        },
-        animationSpec = spring(dampingRatio = 0.45f),
-        label = "thunder_pulse_scale"
-    )
-    val boltTint by animateColorAsState(
-        targetValue = activeGlow,
-        label = "thunder_bolt_tint"
-    )
-
+fun HeaderSection() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            MountainLogo(
-                modifier = Modifier.size(48.dp),
-                accentColor = if (isCharging) activeGlow else CyberCyan
+        MountainLogo(
+            modifier = Modifier.size(48.dp),
+            accentColor = CyberCyan
+        )
+        Column {
+            Text(
+                text = "TENACIOUS TRACKER",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.1.sp
+                ),
+                color = Color.White
             )
-            Column {
-                Text(
-                    text = "TENACIOUS TRACKER",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp
-                    ),
-                    color = Color.White
-                )
-                Text(
-                    text = activeEnergyAttack?.let {
-                        if (isAttackUnleashing) "${it.displayName}!!" else "CHARGING ${it.displayName}..."
-                    } ?: "NO LIMITS",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = if (isCharging) activeGlow else CyberCyan
-                )
-            }
-        }
-
-        // Top-right Thunder Logo: Cycles through unique DBZ energy attack charge sounds
-        IconButton(
-            onClick = onTriggerEnergyAttack,
-            modifier = Modifier
-                .scale(pulseScale)
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isCharging) activeGlow.copy(alpha = 0.24f)
-                    else Color(0xFFFF1E38).copy(alpha = 0.16f)
-                )
-                .border(
-                    width = if (isCharging) 1.8.dp else 1.dp,
-                    color = if (isCharging) activeGlow else Color(0xFFFF1E38).copy(alpha = 0.6f),
-                    shape = CircleShape
-                )
-                .testTag("replay_intro_button")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Bolt,
-                contentDescription = stringResource(R.string.cd_replay_intro),
-                tint = boltTint,
-                modifier = Modifier.size(22.dp)
+            Text(
+                text = "NO LIMITS",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = CyberCyan
             )
         }
     }
 }
 
 @Composable
-fun VegetaQuoteCard(
-    activeCharacter: DbzCharacter,
+fun DailyQuoteCard(
     quoteState: OfflineQuoteUiState,
-    onTapOozaruLogo: () -> Unit,
-    onRefresh: () -> Unit,
-    isLive: Boolean = true
+    onRefresh: () -> Unit
 ) {
     RgbNeonCard(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("vegeta_quote_card"),
+            .testTag("daily_quote_card"),
         cornerRadius = 18.dp,
-        borderWidth = 1.8.dp
+        borderWidth = 1.6.dp
     ) {
         Column(
             modifier = Modifier
@@ -309,16 +232,15 @@ fun VegetaQuoteCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFFFF1E38).copy(alpha = 0.14f),
+                            RoyalBlue.copy(alpha = 0.14f),
                             SurfaceDark,
-                            VegetaRoyalBlue.copy(alpha = 0.18f)
+                            CyberCyan.copy(alpha = 0.08f)
                         )
                     )
                 )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top Header Row: Live Oozaru Great Ape Logo (power-up aura + red glowing ON/OFF eyes) + Active Warrior + Next Pre-Saved Quote
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -329,52 +251,29 @@ fun VegetaQuoteCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    // Live Oozaru Great Saiyan Ape Logo — blazing DBZ power-up aura & red glowing ON/OFF eyes
-                    LiveOozaruAvatar(
-                        primaryGlow = activeCharacter.primaryGlow,
-                        secondaryGlow = activeCharacter.secondaryGlow,
-                        isSpeaking = false,
-                        isReadyForReload = false,
-                        isLive = isLive,
-                        onClick = onTapOozaruLogo
-                    )
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(CyberCyan.copy(alpha = 0.14f))
+                            .border(1.dp, CyberCyan.copy(alpha = 0.4f), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "OOZARU",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFF1E38)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(CyberCyan.copy(alpha = 0.14f))
-                                    .border(0.8.dp, CyberCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "OFFLINE · ${quoteState.indexInVault}/${quoteState.totalInVault}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                    color = CyberCyan
-                                )
-                            }
-                        }
-                        Text(
-                            text = activeCharacter.displayName,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = activeCharacter.primaryGlow
+                        Icon(
+                            imageVector = Icons.Default.FormatQuote,
+                            contentDescription = null,
+                            tint = CyberCyan,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Text(
+                        text = "DAILY QUOTE",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        ),
+                        color = Color.White
+                    )
                 }
 
                 IconButton(
@@ -399,7 +298,6 @@ fun VegetaQuoteCard(
                 }
             }
 
-            // Pre-saved Offline Quote Content Area
             QuoteTextBlock(quote = quoteState.quote)
         }
     }
@@ -687,7 +585,7 @@ fun GoalCard(
                         Text(
                             text = if (isRestDayToday) "DAILY CHECKLIST · REST DAY TODAY" else "DAILY CHECKLIST",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = if (isRestDayToday) SaiyanGold else OnBackgroundMuted
+                            color = if (isRestDayToday) ApexGold else OnBackgroundMuted
                         )
                         Text(
                             text = if (isDateLocked) "TODAY ONLY" else "ANY DATE",

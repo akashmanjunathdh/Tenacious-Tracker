@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -57,14 +61,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.WeekdaySchedule
 import com.example.ui.GoalWithProgress
 import com.example.ui.components.RgbNeonCard
+import com.example.ui.theme.ApexGold
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.HabitColors
 import com.example.ui.theme.NeonRed
 import com.example.ui.theme.OnBackgroundMuted
 import com.example.ui.theme.RgbSpectrumColors
-import com.example.ui.theme.SaiyanGold
-import com.example.ui.theme.ShenronEmerald
 import com.example.ui.theme.SurfaceLighter
+import com.example.ui.theme.TitanEmerald
 import com.example.ui.theme.UltraViolet
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -127,7 +131,7 @@ fun DashboardScreen(
         item(key = "dash_header", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "POWER DASHBOARD",
+                    text = "MASTERY DASHBOARD",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White
                 )
@@ -139,9 +143,9 @@ fun DashboardScreen(
             }
         }
 
-        // Hero Power Level Circular Gauge Card
+        // Hero Mastery Circular Gauge Card
         item(key = "dash_hero", contentType = "hero") {
-            PowerLevelHeroCard(
+            MasteryHeroCard(
                 overallProgress = overallProgress,
                 totalCheckIns = totalCheckIns,
                 activeCount = goalsWithProgress.size,
@@ -218,7 +222,7 @@ fun DashboardScreen(
 
                     RgbNeonCard(
                         modifier = Modifier.weight(1f),
-                        accentHint = SaiyanGold,
+                        accentHint = ApexGold,
                         borderWidth = 1.5.dp
                     ) {
                         Column(
@@ -228,7 +232,7 @@ fun DashboardScreen(
                             Icon(
                                 imageVector = Icons.Default.EmojiEvents,
                                 contentDescription = null,
-                                tint = SaiyanGold,
+                                tint = ApexGold,
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
@@ -239,7 +243,7 @@ fun DashboardScreen(
                             Text(
                                 text = "$singularDone / ${singularGoals.size}",
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = SaiyanGold
+                                color = ApexGold
                             )
                             Text(
                                 text = "conquered",
@@ -257,7 +261,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun PowerLevelHeroCard(
+private fun MasteryHeroCard(
     overallProgress: Float,
     totalCheckIns: Int,
     activeCount: Int,
@@ -267,21 +271,21 @@ private fun PowerLevelHeroCard(
     val animatedSweep by animateFloatAsState(
         targetValue = overallProgress.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-        label = "power_gauge_sweep"
+        label = "mastery_gauge_sweep"
     )
     val pct = (animatedSweep * 100).toInt()
     val rankLabel = when {
-        pct >= 90 -> "ULTRA INSTINCT"
-        pct >= 70 -> "SUPER SAIYAN"
+        pct >= 90 -> "ZENITH MODE"
+        pct >= 70 -> "APEX TITAN"
         pct >= 40 -> "ELITE WARRIOR"
-        pct > 0 -> "SAIYAN TRAINING"
-        else -> "AWAITING POWER"
+        pct > 0 -> "IRON GRIND"
+        else -> "READY TO RISE"
     }
 
     RgbNeonCard(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("power_level_hero_card"),
+            .testTag("mastery_hero_card"),
         cornerRadius = 20.dp,
         borderWidth = 2.dp,
         durationMillis = 4200
@@ -376,18 +380,18 @@ private fun PowerLevelHeroCard(
                     Icon(
                         imageVector = Icons.Default.Bolt,
                         contentDescription = null,
-                        tint = SaiyanGold,
+                        tint = ApexGold,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = rankLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = SaiyanGold
+                        color = ApexGold
                     )
                 }
 
                 StatLine(label = "Check-Ins Logged", value = "$totalCheckIns", accent = CyberCyan)
-                StatLine(label = "Best Streak", value = "$bestStreak days", accent = ShenronEmerald)
+                StatLine(label = "Best Streak", value = "$bestStreak days", accent = TitanEmerald)
                 StatLine(label = "Goals Mastered", value = "$completedCount / $activeCount", accent = UltraViolet)
             }
         }
@@ -456,42 +460,60 @@ private fun GoalProgressBarGraphCard(
                 Icon(
                     imageVector = Icons.Default.LocalFireDepartment,
                     contentDescription = null,
-                    tint = SaiyanGold,
+                    tint = ApexGold,
                     modifier = Modifier.size(22.dp)
                 )
             }
 
-            // Vertical Neon Column Bar Chart (GPU-cached paths, dashes & brushes)
-            val displayed = remember(goalsWithProgress) { goalsWithProgress.take(6) }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Horizontally Scrollable Vertical Neon Column Bar Chart with Consistent Sizing
+            val chartListState = rememberLazyListState()
+            val canScrollHorizontally by remember(chartListState) {
+                derivedStateOf {
+                    chartListState.canScrollForward || chartListState.canScrollBackward
+                }
+            }
+            val canScrollForward by remember(chartListState) {
+                derivedStateOf { chartListState.canScrollForward }
+            }
+
+            if (canScrollHorizontally) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${goalsWithProgress.size} trackers",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = OnBackgroundMuted
+                    )
+                    Text(
+                        text = "SWIPE LEFT / RIGHT ↔",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = CyberCyan
+                    )
+                }
+            }
+
+            val chartHeight = 148.dp
+            val slotWidth = 68.dp
+            val barWidth = 28.dp
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Full-width stationary horizontal dashed gridlines behind scrollable bars
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(148.dp)
+                        .height(chartHeight)
                         .drawWithCache {
                             val h = size.height
                             val w = size.width
-                            val count = displayed.size.coerceAtLeast(1)
                             val gridDash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
                             val gridStroke = 1.dp.toPx()
-                            val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                            val slotWidth = w / count
-                            val barWidth = (slotWidth * 0.48f).coerceIn(18.dp.toPx(), 42.dp.toPx())
-                            val minBarH = 6.dp.toPx()
-                            val barData = displayed.mapIndexed { idx, item ->
-                                val accent = HabitColors.getOrElse(item.goal.colorIndex) { HabitColors[0] }
-                                val barLeft = slotWidth * idx + (slotWidth - barWidth) / 2f
-                                val pct = item.progressPercentage.coerceIn(0f, 1f)
-                                val barHeight = (h * pct).coerceAtLeast(minBarH)
-                                val brush = Brush.verticalGradient(
-                                    colors = listOf(accent, accent.copy(alpha = 0.45f)),
-                                    startY = h - barHeight,
-                                    endY = h
-                                )
-                                Triple(barLeft, barHeight, brush)
-                            }
                             val levels = floatArrayOf(0.25f, 0.5f, 0.75f, 1f)
-
                             onDrawBehind {
                                 for (level in levels) {
                                     val y = h * (1f - level)
@@ -503,39 +525,74 @@ private fun GoalProgressBarGraphCard(
                                         pathEffect = gridDash
                                     )
                                 }
-                                for ((barLeft, barHeight, brush) in barData) {
-                                    drawRoundRect(
-                                        color = SurfaceLighter,
-                                        topLeft = Offset(barLeft, 0f),
-                                        size = Size(barWidth, h),
-                                        cornerRadius = corner
-                                    )
-                                    drawRoundRect(
-                                        brush = brush,
-                                        topLeft = Offset(barLeft, h - barHeight),
-                                        size = Size(barWidth, barHeight),
-                                        cornerRadius = corner
-                                    )
-                                }
                             }
                         }
                 )
 
-                // X-axis Labels below vertical bars
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                // Consistent-width bars scrollable left-to-right for any number of goals
+                LazyRow(
+                    state = chartListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("goal_progress_bar_scroll"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
-                    displayed.forEach { item ->
+                    items(
+                        items = goalsWithProgress,
+                        key = { it.goal.id }
+                    ) { item ->
                         val accent = HabitColors.getOrElse(item.goal.colorIndex) { HabitColors[0] }
+                        val pct = item.progressPercentage.coerceIn(0f, 1f)
+                        val animatedPct by animateFloatAsState(
+                            targetValue = pct,
+                            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                            label = "vertical_bar_${item.goal.id}"
+                        )
+
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.width(slotWidth),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(barWidth)
+                                    .height(chartHeight)
+                                    .drawWithCache {
+                                        val h = size.height
+                                        val w = size.width
+                                        val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                                        val minBarH = 6.dp.toPx()
+                                        onDrawBehind {
+                                            val barHeight = (h * animatedPct).coerceAtLeast(minBarH)
+                                            val brush = Brush.verticalGradient(
+                                                colors = listOf(accent, accent.copy(alpha = 0.45f)),
+                                                startY = h - barHeight,
+                                                endY = h
+                                            )
+                                            drawRoundRect(
+                                                color = SurfaceLighter,
+                                                topLeft = Offset.Zero,
+                                                size = Size(w, h),
+                                                cornerRadius = corner
+                                            )
+                                            drawRoundRect(
+                                                brush = brush,
+                                                topLeft = Offset(0f, h - barHeight),
+                                                size = Size(w, barHeight),
+                                                cornerRadius = corner
+                                            )
+                                        }
+                                    }
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text(
-                                text = "${(item.progressPercentage * 100).toInt()}%",
+                                text = "${(pct * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = accent
+                                color = accent,
+                                maxLines = 1
                             )
                             Text(
                                 text = item.goal.name,
@@ -548,6 +605,21 @@ private fun GoalProgressBarGraphCard(
                             )
                         }
                     }
+                }
+
+                // Subtle right-edge scroll fade indicator when more bars are off-screen
+                if (canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(20.dp)
+                            .height(chartHeight + 36.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                                )
+                            )
+                    )
                 }
             }
 
@@ -698,13 +770,13 @@ private fun WeeklyMomentumChartCard(
                         val areaBrush = Brush.verticalGradient(
                             colors = listOf(
                                 CyberCyan.copy(alpha = 0.28f),
-                                Color(0xFFFF1E38).copy(alpha = 0.14f),
+                                NeonRed.copy(alpha = 0.14f),
                                 Color.Transparent
                             ),
                             startY = topPad,
                             endY = topPad + chartH
                         )
-                        val strokeBrush = Brush.horizontalGradient(listOf(Color(0xFFFF1E38), CyberCyan))
+                        val strokeBrush = Brush.horizontalGradient(listOf(NeonRed, CyberCyan))
 
                         onDrawBehind {
                             for (g in 0..3) {
@@ -722,11 +794,11 @@ private fun WeeklyMomentumChartCard(
                                 coords.forEachIndexed { idx, pt ->
                                     val dayPoint = points[idx]
                                     if (dayPoint.isRestDay) {
-                                        drawCircle(color = SaiyanGold.copy(alpha = 0.24f), radius = haloR, center = pt)
+                                        drawCircle(color = ApexGold.copy(alpha = 0.24f), radius = haloR, center = pt)
                                         drawCircle(color = SurfaceLighter, radius = coreR, center = pt)
-                                        drawCircle(color = SaiyanGold, radius = coreR, center = pt, style = restRingStroke)
+                                        drawCircle(color = ApexGold, radius = coreR, center = pt, style = restRingStroke)
                                     } else {
-                                        val nodeColor = if (idx == coords.lastIndex) SaiyanGold else CyberCyan
+                                        val nodeColor = if (idx == coords.lastIndex) ApexGold else CyberCyan
                                         drawCircle(color = nodeColor.copy(alpha = 0.35f), radius = haloR, center = pt)
                                         drawCircle(color = Color.White, radius = coreR, center = pt)
                                     }
@@ -752,8 +824,8 @@ private fun WeeklyMomentumChartCard(
                             text = valueText,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                             color = when {
-                                pt.isRestDay -> SaiyanGold
-                                idx == points.lastIndex -> SaiyanGold
+                                pt.isRestDay -> ApexGold
+                                idx == points.lastIndex -> ApexGold
                                 else -> CyberCyan
                             }
                         )

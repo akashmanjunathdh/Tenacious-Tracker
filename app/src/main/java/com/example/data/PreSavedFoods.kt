@@ -13,15 +13,51 @@ enum class FoodCategory(val label: String) {
     NUTS_FATS("Nuts & Fats")
 }
 
-enum class MealType(val label: String, val shortLabel: String) {
-    BREAKFAST("Breakfast", "Breakfast"),
-    LUNCH("Lunch", "Lunch"),
-    SNACK("Snack / Workout", "Snack"),
-    DINNER("Dinner", "Dinner");
+@Immutable
+data class MealSlot(
+    val id: String,
+    val name: String
+) {
+    val shortLabel: String
+        get() = name.substringBefore(" /").trim().ifEmpty { name }
+}
 
-    companion object {
-        fun fromStored(value: String): MealType =
-            entries.firstOrNull { it.name == value } ?: SNACK
+object MealDefaults {
+    const val BREAKFAST_ID = "BREAKFAST"
+    const val LUNCH_ID = "LUNCH"
+    const val SNACK_ID = "SNACK"
+    const val DINNER_ID = "DINNER"
+
+    val defaultSlots: List<MealSlot> = listOf(
+        MealSlot(id = BREAKFAST_ID, name = "Breakfast"),
+        MealSlot(id = LUNCH_ID, name = "Lunch"),
+        MealSlot(id = SNACK_ID, name = "Snack / Workout"),
+        MealSlot(id = DINNER_ID, name = "Dinner")
+    )
+
+    private val defaultNamesById: Map<String, String> = defaultSlots.associate { it.id to it.name }
+
+    fun resolveLabel(
+        mealId: String,
+        activeMeals: List<MealSlot>,
+        knownNames: Map<String, String> = emptyMap()
+    ): String {
+        activeMeals.firstOrNull { it.id == mealId }?.let { return it.name }
+        knownNames[mealId]?.let { return it }
+        defaultNamesById[mealId]?.let { return it }
+        return mealId.replace('_', ' ')
+            .lowercase()
+            .replaceFirstChar { it.uppercase() }
+    }
+
+    fun resolveShortLabel(
+        mealId: String,
+        activeMeals: List<MealSlot>,
+        knownNames: Map<String, String> = emptyMap()
+    ): String {
+        return resolveLabel(mealId, activeMeals, knownNames)
+            .substringBefore(" /")
+            .trim()
     }
 }
 

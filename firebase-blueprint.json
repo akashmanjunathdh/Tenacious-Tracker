@@ -1,0 +1,312 @@
+{
+  "entities": {
+    "WarriorCredentials": {
+      "title": "WarriorCredentials",
+      "description": "Private owner-only salted PBKDF2 password vault credentials linked to a user's unique username. Never readable by other users.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID of the owner."
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique lowercase warrior username (3-20 chars, a-z, 0-9, underscore)."
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Base64-encoded PBKDF2-HMAC-SHA256 derived password hash."
+        },
+        "passwordSalt": {
+          "type": "string",
+          "description": "Base64-encoded 16-byte cryptographic random salt."
+        },
+        "kdfIterations": {
+          "type": "integer",
+          "description": "PBKDF2 iteration count (>= 100000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when credentials were created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when credentials were last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "username",
+        "passwordHash",
+        "passwordSalt",
+        "kdfIterations",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Atomic unique username reservation mapping a lowercase username ID to its owning Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID owning this unique username."
+        },
+        "username": {
+          "type": "string",
+          "description": "Lowercase unique username matching the document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the username was claimed."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "createdAt"
+      ]
+    },
+    "GymProfile": {
+      "title": "GymProfile",
+      "description": "Public non-PII Titan Gym warrior profile discoverable by other authenticated users for following.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID matching the document ID."
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique lowercase username claimed by this warrior."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown in the Gym Squad community."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short gym motto or training focus."
+        },
+        "favoriteWarriorId": {
+          "type": "string",
+          "description": "Selected fitness archetype ID from the Gym roster."
+        },
+        "fitnessScore": {
+          "type": "integer",
+          "description": "Non-negative fitness score synced from habit consistency."
+        },
+        "publicProfile": {
+          "type": "boolean",
+          "description": "Whether this warrior profile is discoverable in the Gym Squad directory."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the profile was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "username",
+        "displayName",
+        "bio",
+        "favoriteWarriorId",
+        "fitnessScore",
+        "publicProfile",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GymFollow": {
+      "title": "GymFollow",
+      "description": "Directed follow relationship edge between followerUid and followingUid with deterministic document ID {followerUid}_{followingUid}.",
+      "type": "object",
+      "properties": {
+        "followerUid": {
+          "type": "string",
+          "description": "UID of the user who initiated the follow."
+        },
+        "followerUsername": {
+          "type": "string",
+          "description": "Unique lowercase username of the follower."
+        },
+        "followerDisplayName": {
+          "type": "string",
+          "description": "Display name of the follower."
+        },
+        "followerWarriorId": {
+          "type": "string",
+          "description": "Favorite warrior avatar ID of the follower."
+        },
+        "followingUid": {
+          "type": "string",
+          "description": "UID of the warrior being followed."
+        },
+        "followingUsername": {
+          "type": "string",
+          "description": "Unique lowercase username of the followed warrior."
+        },
+        "followingDisplayName": {
+          "type": "string",
+          "description": "Display name of the followed warrior."
+        },
+        "followingWarriorId": {
+          "type": "string",
+          "description": "Favorite warrior avatar ID of the followed warrior."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "accepted"
+          ],
+          "description": "Approval state of the follow request. Starts as 'pending' and can only be updated to 'accepted' by followingUid."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the follow request was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the follow request was last updated."
+        }
+      },
+      "required": [
+        "followerUid",
+        "followerUsername",
+        "followerDisplayName",
+        "followerWarriorId",
+        "followingUid",
+        "followingUsername",
+        "followingDisplayName",
+        "followingWarriorId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedGoalsSnapshot": {
+      "title": "SharedGoalsSnapshot",
+      "description": "Synced summary of a user's active goals and progress readable only by the owner, Super Admin, or accepted followers.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID matching the document ID."
+        },
+        "totalGoals": {
+          "type": "integer",
+          "description": "Count of active goals in the snapshot."
+        },
+        "overallProgressPct": {
+          "type": "integer",
+          "description": "Overall completion percentage across active goals (0-100)."
+        },
+        "totalCompletedDays": {
+          "type": "integer",
+          "description": "Total completed check-in days across all goals."
+        },
+        "goals": {
+          "type": "array",
+          "description": "List of goal progress summary objects (name, progressPct, completedDays, totalDays, isSingular, isWeightTracker, latestWeightLabel, priority)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when the goals snapshot was last synced."
+        }
+      },
+      "required": [
+        "userId",
+        "totalGoals",
+        "overallProgressPct",
+        "totalCompletedDays",
+        "goals",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-verified Super Admin role assignment document for backend user management.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID granted super admin privileges."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "super_admin"
+          ],
+          "description": "Role level for this administrator."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID of the bootstrapped super admin who granted this role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when admin role was granted."
+        }
+      },
+      "required": [
+        "uid",
+        "role",
+        "grantedBy",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/WarriorCredentials"
+      },
+      "description": "Owner-only private credentials vault document (docId == 'credentials'). Strictly isolated from regular users; super admins may reset passwords or delete records during user removal."
+    },
+    "/usernames/{username}": {
+      "schema": {
+        "$ref": "#/entities/UsernameClaim"
+      },
+      "description": "Global unique lowercase username registry enforcing atomic one-owner-per-username reservations."
+    },
+    "/gym_profiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/GymProfile"
+      },
+      "description": "Public non-PII warrior profiles for Gym Squad discovery and connection; super admins can view, edit, and delete all profiles."
+    },
+    "/gym_follows/{followId}": {
+      "schema": {
+        "$ref": "#/entities/GymFollow"
+      },
+      "description": "Directed social follow request and approval edges with deterministic ID {followerUid}_{followingUid}."
+    },
+    "/shared_goals/{userId}": {
+      "schema": {
+        "$ref": "#/entities/SharedGoalsSnapshot"
+      },
+      "description": "Owner-synced active goals and progress snapshot strictly gated to owner, Super Admin, and accepted followers."
+    },
+    "/admins/{adminUid}": {
+      "schema": {
+        "$ref": "#/entities/AdminRole"
+      },
+      "description": "Super Admin role registry managed exclusively by the verified developer account."
+    }
+  }
+}

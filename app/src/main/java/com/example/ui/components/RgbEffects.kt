@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -25,29 +24,36 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.CrimsonPulse
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonRed
 import com.example.ui.theme.SurfaceDark
+import com.example.ui.theme.RoyalBlue
 import kotlin.math.PI
 import kotlin.math.sin
 
-private val StaticBorderColors = listOf(NeonRed, ElectricBlue, CyberCyan)
-private val StaticGlowColors = listOf(
-    NeonRed.copy(alpha = 0.28f),
-    ElectricBlue.copy(alpha = 0.28f),
-    CyberCyan.copy(alpha = 0.22f)
+// Precision pure Red & pure Blue border palette (zero pink/magenta/purple blending)
+private val TitaniumFrame = Color(0xFF262C3D)
+private val HotRedCore = Color(0xFFFF453A)
+private val HotBlueCore = Color(0xFF40A9FF)
+
+private val LogoRingColorStops = arrayOf(
+    0.00f to NeonRed,
+    0.42f to CrimsonPulse,
+    0.50f to TitaniumFrame,
+    0.58f to ElectricBlue,
+    1.00f to RoyalBlue
 )
-private val LaserStripColors = listOf(NeonRed, ElectricBlue, CyberCyan, NeonRed)
-private val WaveformBarColors = listOf(NeonRed, Color(0xFFFF4D6D), ElectricBlue, CyberCyan, NeonRed)
+
+private val WaveformBarColors = listOf(NeonRed, CrimsonPulse, ElectricBlue, RoyalBlue, NeonRed)
 
 /**
- * Static Red & Blue neon border card with GPU-cached gradients & strokes via [drawWithCache]
- * for zero-allocation 120fps scrolling.
+ * High-craft obsidian-titanium card framed by dual independent Crimson Red (top-left) and
+ * Electric Blue (bottom-right) plasma borders with inner glass bevel and zero pink/purple tint.
+ * GPU-cached via [drawWithCache] for zero-allocation 120fps scrolling.
  */
 @Composable
 fun RgbNeonCard(
@@ -64,48 +70,170 @@ fun RgbNeonCard(
     Box(
         modifier = modifier
             .drawWithCache {
+                val w = size.width
+                val h = size.height
                 val strokePx = borderWidth.toPx()
-                val glowPx = (borderWidth * 3.4f).toPx()
+                val glowStrokePx = (borderWidth * 2.8f).toPx()
+                val coreHighlightPx = (borderWidth * 0.55f).toPx()
+                val frameStrokePx = 1.dp.toPx()
+                val innerBevelPx = 0.8.dp.toPx()
                 val radiusPx = cornerRadius.toPx()
-                val glowBrush = Brush.linearGradient(
-                    colors = StaticGlowColors,
+
+                // Independent Red-only gradient anchored at top-left (fades to transparent, never blends into pink)
+                val redBorderBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to HotRedCore,
+                        0.18f to NeonRed,
+                        0.42f to CrimsonPulse.copy(alpha = 0.72f),
+                        0.56f to Color.Transparent
+                    ),
                     start = Offset.Zero,
-                    end = Offset(size.width, size.height)
+                    end = Offset(w, h)
                 )
-                val borderBrush = Brush.linearGradient(
-                    colors = StaticBorderColors,
+                val redGlowBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to NeonRed.copy(alpha = 0.34f),
+                        0.26f to CrimsonPulse.copy(alpha = 0.16f),
+                        0.50f to Color.Transparent
+                    ),
                     start = Offset.Zero,
-                    end = Offset(size.width, size.height)
+                    end = Offset(w, h)
                 )
-                val glowTopLeft = Offset(-strokePx, -strokePx)
-                val glowSize = Size(size.width + strokePx * 2f, size.height + strokePx * 2f)
-                val glowCorner = CornerRadius(radiusPx + strokePx, radiusPx + strokePx)
-                val glowStroke = Stroke(width = glowPx)
+                val redCornerHighlightBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFFFF8A80).copy(alpha = 0.85f),
+                        0.16f to NeonRed.copy(alpha = 0.45f),
+                        0.30f to Color.Transparent
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(w, h)
+                )
+
+                // Independent Blue-only gradient anchored at bottom-right (fades to transparent, never blends into purple)
+                val blueBorderBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to HotBlueCore,
+                        0.18f to ElectricBlue,
+                        0.42f to RoyalBlue.copy(alpha = 0.72f),
+                        0.56f to Color.Transparent
+                    ),
+                    start = Offset(w, h),
+                    end = Offset.Zero
+                )
+                val blueGlowBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to ElectricBlue.copy(alpha = 0.34f),
+                        0.26f to RoyalBlue.copy(alpha = 0.16f),
+                        0.50f to Color.Transparent
+                    ),
+                    start = Offset(w, h),
+                    end = Offset.Zero
+                )
+                val blueCornerHighlightBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFF90D5FF).copy(alpha = 0.85f),
+                        0.16f to ElectricBlue.copy(alpha = 0.45f),
+                        0.30f to Color.Transparent
+                    ),
+                    start = Offset(w, h),
+                    end = Offset.Zero
+                )
+
+                // Subtle top-down machined glass rim highlight
+                val innerBevelBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.11f),
+                        Color.White.copy(alpha = 0.02f),
+                        Color.Transparent
+                    )
+                )
+
+                val outerGlowTopLeft = Offset(-strokePx * 0.5f, -strokePx * 0.5f)
+                val outerGlowSize = Size(w + strokePx, h + strokePx)
+                val outerGlowCorner = CornerRadius(radiusPx + strokePx * 0.5f, radiusPx + strokePx * 0.5f)
 
                 val borderTopLeft = Offset(strokePx / 2f, strokePx / 2f)
-                val borderSize = Size(size.width - strokePx, size.height - strokePx)
+                val borderSize = Size(w - strokePx, h - strokePx)
                 val borderCorner = CornerRadius(radiusPx, radiusPx)
-                val borderStroke = Stroke(width = strokePx)
+
+                val innerInset = strokePx + innerBevelPx
+                val innerTopLeft = Offset(innerInset, innerInset)
+                val innerSize = Size((w - innerInset * 2f).coerceAtLeast(0f), (h - innerInset * 2f).coerceAtLeast(0f))
+                val innerCorner = CornerRadius((radiusPx - strokePx).coerceAtLeast(2f), (radiusPx - strokePx).coerceAtLeast(2f))
+
+                val glowStroke = Stroke(width = glowStrokePx)
+                val frameStroke = Stroke(width = frameStrokePx)
+                val mainStroke = Stroke(width = strokePx)
+                val highlightStroke = Stroke(width = coreHighlightPx)
+                val bevelStroke = Stroke(width = innerBevelPx)
 
                 onDrawWithContent {
-                    // Static outer Red & Blue neon glow
+                    // 1. Subtle outer Red (top-left) & Blue (bottom-right) neon aura halos
                     drawRoundRect(
-                        brush = glowBrush,
-                        topLeft = glowTopLeft,
-                        size = glowSize,
-                        cornerRadius = glowCorner,
+                        brush = redGlowBrush,
+                        topLeft = outerGlowTopLeft,
+                        size = outerGlowSize,
+                        cornerRadius = outerGlowCorner,
+                        style = glowStroke
+                    )
+                    drawRoundRect(
+                        brush = blueGlowBrush,
+                        topLeft = outerGlowTopLeft,
+                        size = outerGlowSize,
+                        cornerRadius = outerGlowCorner,
                         style = glowStroke
                     )
 
                     drawContent()
 
-                    // Crisp static Red & Blue neon border stroke
+                    // 2. Crisp dark titanium chassis base frame all around
                     drawRoundRect(
-                        brush = borderBrush,
+                        color = TitaniumFrame,
                         topLeft = borderTopLeft,
                         size = borderSize,
                         cornerRadius = borderCorner,
-                        style = borderStroke
+                        style = frameStroke
+                    )
+
+                    // 3. Subtle machined obsidian inner glass bevel
+                    drawRoundRect(
+                        brush = innerBevelBrush,
+                        topLeft = innerTopLeft,
+                        size = innerSize,
+                        cornerRadius = innerCorner,
+                        style = bevelStroke
+                    )
+
+                    // 4. Independent pure Crimson Red (top-left) & Electric Blue (bottom-right) energy borders
+                    drawRoundRect(
+                        brush = redBorderBrush,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = borderCorner,
+                        style = mainStroke
+                    )
+                    drawRoundRect(
+                        brush = blueBorderBrush,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = borderCorner,
+                        style = mainStroke
+                    )
+
+                    // 5. Razor-sharp hot plasma specular edge right at the opposing corners
+                    drawRoundRect(
+                        brush = redCornerHighlightBrush,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = borderCorner,
+                        style = highlightStroke
+                    )
+                    drawRoundRect(
+                        brush = blueCornerHighlightBrush,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = borderCorner,
+                        style = highlightStroke
                     )
                 }
             }
@@ -116,7 +244,7 @@ fun RgbNeonCard(
 }
 
 /**
- * Static Red & Blue neon laser strip for navbar dividers and section accents (cached gradient).
+ * Split pure Red (left) & Electric Blue (right) neon laser divider with zero pink midpoint blending.
  */
 @Composable
 fun RgbLaserStrip(
@@ -128,23 +256,38 @@ fun RgbLaserStrip(
             .fillMaxWidth()
             .height(height)
             .drawWithCache {
-                val brush = Brush.horizontalGradient(colors = LaserStripColors)
+                val redHalfBrush = Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.00f to NeonRed,
+                        0.36f to CrimsonPulse,
+                        0.50f to Color.Transparent
+                    )
+                )
+                val blueHalfBrush = Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.50f to Color.Transparent,
+                        0.64f to ElectricBlue,
+                        1.00f to RoyalBlue
+                    )
+                )
                 onDrawBehind {
-                    drawRect(brush = brush, size = size)
+                    drawRect(color = TitaniumFrame, size = size)
+                    drawRect(brush = redHalfBrush, size = size)
+                    drawRect(brush = blueHalfBrush, size = size)
                 }
             }
     )
 }
 
 /**
- * Dark-theme Goku neon crest framed by a static Red & Cyan neon border ring.
+ * Dark-theme summit crest framed by a pure Red & Blue neon border ring.
  */
 @Composable
 fun MountainLogo(
     modifier: Modifier = Modifier,
     accentColor: Color = NeonRed
 ) {
-    val ringBrush = remember { Brush.linearGradient(colors = StaticBorderColors) }
+    val ringBrush = remember { Brush.linearGradient(colorStops = LogoRingColorStops) }
     Box(
         modifier = modifier
             .clip(CircleShape)
@@ -157,8 +300,8 @@ fun MountainLogo(
         contentAlignment = Alignment.Center
     ) {
         FastDrawableImage(
-            resId = R.drawable.img_goku_app_logo_1796795581596,
-            contentDescription = "Goku dark theme app logo",
+            resId = R.drawable.app_logo_mark,
+            contentDescription = "App emblem logo",
             maxPx = 180,
             contentScale = ContentScale.Crop,
             placeholderColor = Color(0xFF070912),

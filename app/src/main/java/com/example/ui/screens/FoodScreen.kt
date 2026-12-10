@@ -31,12 +31,17 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,21 +63,21 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.FoodCatalogItem
 import com.example.data.FoodLogEntry
-import com.example.data.MealType
+import com.example.data.MealDefaults
+import com.example.data.MealSlot
 import com.example.data.PreSavedFoods
 import com.example.ui.DailyFoodUiState
-import com.example.ui.DailyMacroDayPoint
 import com.example.ui.components.RgbNeonCard
+import com.example.ui.theme.ApexGold
 import com.example.ui.theme.BackgroundDark
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonRed
 import com.example.ui.theme.OnBackgroundMuted
-import com.example.ui.theme.SaiyanGold
-import com.example.ui.theme.ShenronEmerald
+import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceLighter
-import com.example.ui.theme.VegetaRoyalBlue
+import com.example.ui.theme.TitanEmerald
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -83,19 +88,25 @@ fun FoodScreen(
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onJumpToday: () -> Unit,
-    onLogPreSavedFood: (FoodCatalogItem, Float, MealType) -> Unit,
-    onLogCustomFood: (String, Float, String, Float, Float, Float, MealType) -> Unit,
-    onUpdateEntry: (FoodLogEntry, Float, MealType) -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+    onLogPreSavedFood: (FoodCatalogItem, Float, String) -> Unit,
+    onLogCustomFood: (String, Float, String, Float, Float, Float, String) -> Unit,
+    onUpdateEntry: (FoodLogEntry, Float, String) -> Unit,
     onDeleteLog: (Long) -> Unit,
+    onAddMeal: (String) -> Unit,
+    onDeleteMeal: (String) -> Unit,
+    onRestoreDefaultMeals: () -> Unit,
     onUpdateTargets: (Float, Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     var showPicker by remember { mutableStateOf(false) }
-    var pickerMealType by remember { mutableStateOf(MealType.BREAKFAST) }
+    var pickerMealId by remember { mutableStateOf(MealDefaults.BREAKFAST_ID) }
     var pickerPreselectedFood by remember { mutableStateOf<FoodCatalogItem?>(null) }
     var editingEntry by remember { mutableStateOf<FoodLogEntry?>(null) }
     var showTargetsDialog by remember { mutableStateOf(false) }
+    var showAddMealDialog by remember { mutableStateOf(false) }
+    var mealPendingDelete by remember { mutableStateOf<MealSlot?>(null) }
 
     val quickFoods = remember {
         PreSavedFoods.quickStarterIds.mapNotNull { PreSavedFoods.findById(it) }
@@ -139,7 +150,7 @@ fun FoodScreen(
                     Text(
                         text = "${PreSavedFoods.items.size} PRE-SAVED OFFLINE FOODS",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                        color = ShenronEmerald
+                        color = TitanEmerald
                     )
                 }
 
@@ -241,7 +252,7 @@ fun FoodScreen(
                 Button(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        pickerMealType = suggestCurrentMeal()
+                        pickerMealId = suggestCurrentMealId(uiState.meals)
                         pickerPreselectedFood = null
                         editingEntry = null
                         showPicker = true
@@ -251,7 +262,7 @@ fun FoodScreen(
                         .height(52.dp)
                         .testTag("add_food_button"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ShenronEmerald)
+                    colors = ButtonDefaults.buttonColors(containerColor = TitanEmerald)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -289,7 +300,7 @@ fun FoodScreen(
                                     .border(1.dp, ElectricBlue.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        pickerMealType = suggestCurrentMeal()
+                                        pickerMealId = suggestCurrentMealId(uiState.meals)
                                         pickerPreselectedFood = food
                                         editingEntry = null
                                         showPicker = true
@@ -316,37 +327,203 @@ fun FoodScreen(
             }
         }
 
-        // Meal Sections
-        items(MealType.entries, key = { "meal_${it.name}" }) { meal ->
-            val mealLogs = uiState.logsByMeal[meal].orEmpty()
-            MealSectionCard(
-                mealType = meal,
-                entries = mealLogs,
-                onAddToMeal = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    pickerMealType = meal
-                    pickerPreselectedFood = null
-                    editingEntry = null
-                    showPicker = true
-                },
-                onEditEntry = { entry ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    editingEntry = entry
-                    pickerPreselectedFood = null
-                    showPicker = true
-                },
-                onDeleteEntry = { id ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onDeleteLog(id)
+        // Meals Section Header + Add Meal Button
+        item(key = "meals_section_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "MEALS (${uiState.meals.size})",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.9.sp
+                        ),
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Add custom meals or remove any meal slot",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        color = OnBackgroundMuted
+                    )
                 }
-            )
+
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ElectricBlue.copy(alpha = 0.18f))
+                        .border(1.dp, ElectricBlue.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showAddMealDialog = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("add_meal_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.cd_add_meal),
+                        tint = CyberCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "ADD MEAL",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                        color = Color.White
+                    )
+                }
+            }
         }
 
-        // 7-Day Protein Consistency Mini Chart
-        item(key = "food_weekly_protein") {
-            WeeklyProteinConsistencyCard(
-                points = uiState.weeklyPoints,
-                targetProtein = uiState.targets.proteinGrams
+        // Customizable Meal Sections
+        if (uiState.meals.isEmpty()) {
+            item(key = "meals_empty_card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(SurfaceDark)
+                        .border(1.dp, SurfaceLighter, RoundedCornerShape(16.dp))
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Restaurant,
+                        contentDescription = null,
+                        tint = CyberCyan,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = "No meal slots configured",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Create your own meal schedule or restore the standard 4 meals.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OnBackgroundMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { showAddMealDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                        ) {
+                            Text("ADD MEAL", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onRestoreDefaultMeals,
+                            modifier = Modifier.testTag("restore_default_meals_button")
+                        ) {
+                            Text("RESTORE DEFAULTS", color = CyberCyan, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else {
+            items(uiState.meals, key = { "meal_${it.id}" }) { meal ->
+                val mealLogs = uiState.logsByMealId[meal.id].orEmpty()
+                MealSectionCard(
+                    meal = meal,
+                    entries = mealLogs,
+                    onAddToMeal = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        pickerMealId = meal.id
+                        pickerPreselectedFood = null
+                        editingEntry = null
+                        showPicker = true
+                    },
+                    onDeleteMeal = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mealPendingDelete = meal
+                    },
+                    onEditEntry = { entry ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        editingEntry = entry
+                        pickerPreselectedFood = null
+                        showPicker = true
+                    },
+                    onDeleteEntry = { id ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDeleteLog(id)
+                    }
+                )
+            }
+
+            // Quick bottom Add Another Meal CTA
+            item(key = "add_another_meal_cta") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SurfaceDark.copy(alpha = 0.7f))
+                        .border(1.dp, CyberCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showAddMealDialog = true
+                        }
+                        .padding(vertical = 12.dp, horizontal = 14.dp)
+                        .testTag("add_another_meal_button"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.cd_add_meal),
+                        tint = CyberCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "ADD ANOTHER MEAL",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = CyberCyan
+                    )
+                }
+            }
+        }
+
+        // Archived / Previously Deleted Meals That Have Logs on This Selected Date
+        val activeIds = uiState.meals.map { it.id }.toSet()
+        val extraMealIds = uiState.logsByMealId.keys.filter { it !in activeIds }
+        if (extraMealIds.isNotEmpty()) {
+            items(extraMealIds, key = { "archived_meal_$it" }) { archivedId ->
+                val entries = uiState.logsByMealId[archivedId].orEmpty()
+                if (entries.isNotEmpty()) {
+                    val label = MealDefaults.resolveLabel(archivedId, uiState.meals, uiState.mealNameHistory)
+                    MealSectionCard(
+                        meal = MealSlot(id = archivedId, name = "$label (Archived)"),
+                        entries = entries,
+                        onAddToMeal = null,
+                        onDeleteMeal = null,
+                        onEditEntry = { entry ->
+                            editingEntry = entry
+                            pickerPreselectedFood = null
+                            showPicker = true
+                        },
+                        onDeleteEntry = { id ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDeleteLog(id)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Separate Food Macro Dashboard & Daily Food Intake Data Section
+        item(key = "food_macro_dashboard") {
+            FoodMacroDashboardSection(
+                uiState = uiState,
+                onSelectDate = onSelectDate
             )
         }
 
@@ -355,7 +532,9 @@ fun FoodScreen(
 
     if (showPicker) {
         FoodPickerSheetDialog(
-            initialMealType = pickerMealType,
+            meals = uiState.meals,
+            mealNameHistory = uiState.mealNameHistory,
+            initialMealId = pickerMealId,
             preselectedFood = pickerPreselectedFood,
             editingEntry = editingEntry,
             onDismiss = {
@@ -363,17 +542,17 @@ fun FoodScreen(
                 pickerPreselectedFood = null
                 editingEntry = null
             },
-            onConfirmPreSaved = { food, qty, meal ->
-                onLogPreSavedFood(food, qty, meal)
+            onConfirmPreSaved = { food, qty, mealId ->
+                onLogPreSavedFood(food, qty, mealId)
                 showPicker = false
                 pickerPreselectedFood = null
             },
-            onConfirmCustom = { name, qty, unit, p, c, f, meal ->
-                onLogCustomFood(name, qty, unit, p, c, f, meal)
+            onConfirmCustom = { name, qty, unit, p, c, f, mealId ->
+                onLogCustomFood(name, qty, unit, p, c, f, mealId)
                 showPicker = false
             },
-            onConfirmEdit = { entry, newQty, newMeal ->
-                onUpdateEntry(entry, newQty, newMeal)
+            onConfirmEdit = { entry, newQty, newMealId ->
+                onUpdateEntry(entry, newQty, newMealId)
                 showPicker = false
                 editingEntry = null
             }
@@ -387,6 +566,60 @@ fun FoodScreen(
             onSave = { p, c, f ->
                 onUpdateTargets(p, c, f)
                 showTargetsDialog = false
+            }
+        )
+    }
+
+    if (showAddMealDialog) {
+        AddMealDialog(
+            onDismiss = { showAddMealDialog = false },
+            onConfirm = { name ->
+                onAddMeal(name)
+                showAddMealDialog = false
+            }
+        )
+    }
+
+    mealPendingDelete?.let { targetMeal ->
+        val itemsCount = uiState.logsByMealId[targetMeal.id]?.size ?: 0
+        AlertDialog(
+            onDismissRequest = { mealPendingDelete = null },
+            containerColor = SurfaceDark,
+            title = {
+                Text(
+                    text = "DELETE ${targetMeal.name.uppercase()}?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                    color = Color.White
+                )
+            },
+            text = {
+                Text(
+                    text = if (itemsCount > 0) {
+                        "This removes the \"${targetMeal.name}\" meal slot and clears its $itemsCount logged food item(s) for this day."
+                    } else {
+                        "Remove \"${targetMeal.name}\" from your meal list? You can always add a new meal anytime."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnBackgroundMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDeleteMeal(targetMeal.id)
+                        mealPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonRed),
+                    modifier = Modifier.testTag("confirm_delete_meal_button")
+                ) {
+                    Text("DELETE", fontWeight = FontWeight.Black, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mealPendingDelete = null }) {
+                    Text("CANCEL", color = OnBackgroundMuted)
+                }
             }
         )
     }
@@ -422,7 +655,7 @@ private fun DailyMacroSummaryCard(uiState: DailyFoodUiState) {
                         listOf(
                             NeonRed.copy(alpha = 0.12f),
                             SurfaceDark,
-                            VegetaRoyalBlue.copy(alpha = 0.16f)
+                            RoyalBlue.copy(alpha = 0.16f)
                         )
                     )
                 )
@@ -466,12 +699,12 @@ private fun DailyMacroSummaryCard(uiState: DailyFoodUiState) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(
-                            if (remainingKcal >= 0) ShenronEmerald.copy(alpha = 0.15f)
+                            if (remainingKcal >= 0) TitanEmerald.copy(alpha = 0.15f)
                             else NeonRed.copy(alpha = 0.18f)
                         )
                         .border(
                             width = 1.dp,
-                            color = if (remainingKcal >= 0) ShenronEmerald.copy(alpha = 0.5f)
+                            color = if (remainingKcal >= 0) TitanEmerald.copy(alpha = 0.5f)
                             else NeonRed.copy(alpha = 0.6f),
                             shape = RoundedCornerShape(10.dp)
                         )
@@ -480,7 +713,7 @@ private fun DailyMacroSummaryCard(uiState: DailyFoodUiState) {
                     Text(
                         text = if (remainingKcal >= 0) "$remainingKcal kcal left" else "${-remainingKcal} kcal over",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (remainingKcal >= 0) ShenronEmerald else NeonRed
+                        color = if (remainingKcal >= 0) TitanEmerald else NeonRed
                     )
                 }
             }
@@ -499,7 +732,7 @@ private fun DailyMacroSummaryCard(uiState: DailyFoodUiState) {
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(6.dp))
                         .background(
-                            Brush.horizontalGradient(listOf(ElectricBlue, CyberCyan, ShenronEmerald))
+                            Brush.horizontalGradient(listOf(ElectricBlue, CyberCyan, TitanEmerald))
                         )
                 )
             }
@@ -515,7 +748,7 @@ private fun DailyMacroSummaryCard(uiState: DailyFoodUiState) {
                 label = "CARBS",
                 consumed = uiState.totalCarbs,
                 target = uiState.targets.carbsGrams,
-                accent = SaiyanGold
+                accent = ApexGold
             )
             MacroProgressRow(
                 label = "FAT",
@@ -604,7 +837,7 @@ private fun MacroProgressRow(
                 text = "${formatGram(consumed)} / ${target.toInt()}g" +
                     if (remaining > 0) " (${remaining}g left)" else " (Goal hit!)",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (remaining <= 0) ShenronEmerald else OnBackgroundMuted
+                color = if (remaining <= 0) TitanEmerald else OnBackgroundMuted
             )
         }
 
@@ -628,9 +861,10 @@ private fun MacroProgressRow(
 
 @Composable
 private fun MealSectionCard(
-    mealType: MealType,
+    meal: MealSlot,
     entries: List<FoodLogEntry>,
-    onAddToMeal: () -> Unit,
+    onAddToMeal: (() -> Unit)?,
+    onDeleteMeal: (() -> Unit)?,
     onEditEntry: (FoodLogEntry) -> Unit,
     onDeleteEntry: (Long) -> Unit
 ) {
@@ -645,7 +879,7 @@ private fun MealSectionCard(
             .background(SurfaceDark)
             .border(1.dp, SurfaceLighter, RoundedCornerShape(16.dp))
             .padding(14.dp)
-            .testTag("meal_section_${mealType.name.lowercase()}"),
+            .testTag("meal_section_${meal.id.lowercase()}"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -655,12 +889,14 @@ private fun MealSectionCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = mealType.label.uppercase(),
+                    text = meal.name.uppercase(),
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.8.sp
                     ),
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (entries.isEmpty()) {
@@ -673,21 +909,47 @@ private fun MealSectionCard(
                 )
             }
 
-            IconButton(
-                onClick = onAddToMeal,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(ElectricBlue.copy(alpha = 0.16f))
-                    .border(1.dp, ElectricBlue.copy(alpha = 0.55f), CircleShape)
-                    .testTag("add_meal_${mealType.name.lowercase()}")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.cd_add_food),
-                    tint = CyberCyan,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (onDeleteMeal != null) {
+                    IconButton(
+                        onClick = onDeleteMeal,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(NeonRed.copy(alpha = 0.10f))
+                            .border(1.dp, NeonRed.copy(alpha = 0.35f), CircleShape)
+                            .testTag("delete_meal_${meal.id.lowercase()}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = stringResource(R.string.cd_delete_meal),
+                            tint = NeonRed.copy(alpha = 0.9f),
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                if (onAddToMeal != null) {
+                    IconButton(
+                        onClick = onAddToMeal,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ElectricBlue.copy(alpha = 0.16f))
+                            .border(1.dp, ElectricBlue.copy(alpha = 0.55f), CircleShape)
+                            .testTag("add_meal_${meal.id.lowercase()}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.cd_add_food),
+                            tint = CyberCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -701,6 +963,107 @@ private fun MealSectionCard(
             }
         }
     }
+}
+
+@Composable
+private fun AddMealDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var mealName by remember { mutableStateOf("") }
+    val suggestions = remember {
+        listOf("Pre-Workout", "Post-Workout", "Mid-Morning", "Evening Snack", "Late Night", "Brunch")
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        title = {
+            Text(
+                text = "ADD NEW MEAL",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.8.sp
+                ),
+                color = Color.White
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_meal_dialog"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Name your meal slot (e.g. Pre-Workout, Meal 5, Late Night).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnBackgroundMuted
+                )
+
+                OutlinedTextField(
+                    value = mealName,
+                    onValueChange = { mealName = it.take(28) },
+                    label = { Text("Meal Name") },
+                    placeholder = { Text("e.g. Post-Workout Shake") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = SurfaceLighter,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = BackgroundDark,
+                        unfocusedContainerColor = BackgroundDark
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_meal_name_input")
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "QUICK IDEAS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = CyberCyan
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(suggestions) { idea ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(BackgroundDark)
+                                    .border(1.dp, ElectricBlue.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                    .clickable { mealName = idea }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = idea,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(mealName.trim()) },
+                enabled = mealName.trim().isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = TitanEmerald),
+                modifier = Modifier.testTag("confirm_add_meal_button")
+            ) {
+                Text("ADD MEAL", fontWeight = FontWeight.Black, color = Color.Black)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCEL", color = OnBackgroundMuted)
+            }
+        }
+    )
 }
 
 @Composable
@@ -740,7 +1103,7 @@ private fun LoggedFoodRow(
                 Text(
                     text = "${formatQty(entry.quantity)} ${entry.unitLabel}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = SaiyanGold
+                    color = ApexGold
                 )
             }
             Text(
@@ -753,7 +1116,7 @@ private fun LoggedFoodRow(
         IconButton(
             onClick = onDelete,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .testTag("delete_food_log_${entry.id}")
         ) {
             Icon(
@@ -766,110 +1129,13 @@ private fun LoggedFoodRow(
     }
 }
 
-@Composable
-private fun WeeklyProteinConsistencyCard(
-    points: List<DailyMacroDayPoint>,
-    targetProtein: Float
-) {
-    if (points.isEmpty()) return
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SurfaceDark)
-            .border(1.dp, SurfaceLighter, RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Restaurant,
-                    contentDescription = null,
-                    tint = CyberCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "7-DAY PROTEIN INTAKE",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
-                )
-            }
-            Text(
-                text = "GOAL ${targetProtein.toInt()}g",
-                style = MaterialTheme.typography.labelSmall,
-                color = CyberCyan
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(92.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            points.forEach { pt ->
-                val barHeightFraction = pt.proteinRatio.coerceIn(0.04f, 1f)
-                val hitGoal = pt.proteinGrams >= targetProtein
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    Text(
-                        text = if (pt.proteinGrams > 0f) "${pt.proteinGrams.toInt()}g" else "–",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = if (hitGoal) ShenronEmerald else OnBackgroundMuted,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.68f)
-                                .fillMaxHeight(if (pt.proteinGrams > 0f) barHeightFraction else 0.08f)
-                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                .background(
-                                    when {
-                                        pt.proteinGrams <= 0f -> SurfaceLighter
-                                        hitGoal -> ShenronEmerald
-                                        else -> CyberCyan
-                                    }
-                                )
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = pt.dayShort,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                        color = Color.White
-                    )
-                }
-            }
-        }
+private fun suggestCurrentMealId(meals: List<MealSlot>): String {
+    if (meals.isEmpty()) return MealDefaults.BREAKFAST_ID
+    val preferred = when (java.time.LocalTime.now().hour) {
+        in 5..10 -> MealDefaults.BREAKFAST_ID
+        in 11..15 -> MealDefaults.LUNCH_ID
+        in 16..18 -> MealDefaults.SNACK_ID
+        else -> MealDefaults.DINNER_ID
     }
-}
-
-private fun suggestCurrentMeal(): MealType {
-    val hour = java.time.LocalTime.now().hour
-    return when (hour) {
-        in 5..10 -> MealType.BREAKFAST
-        in 11..15 -> MealType.LUNCH
-        in 16..18 -> MealType.SNACK
-        else -> MealType.DINNER
-    }
+    return meals.firstOrNull { it.id == preferred }?.id ?: meals.first().id
 }

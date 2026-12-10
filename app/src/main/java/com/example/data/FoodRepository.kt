@@ -18,4 +18,7 @@ class FoodRepository(private val foodLogDao: FoodLogDao) {
 
     suspend fun deleteLogById(id: Long) =
         foodLogDao.deleteLogById(id)
+
+    suspend fun deleteLogsForDateAndMeal(date: String, mealType: String) =
+        foodLogDao.deleteLogsForDateAndMeal(date, mealType)
 }

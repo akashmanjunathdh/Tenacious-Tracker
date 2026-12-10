@@ -66,38 +66,57 @@ import com.example.R
 import com.example.data.FoodCatalogItem
 import com.example.data.FoodCategory
 import com.example.data.FoodLogEntry
-import com.example.data.MealType
+import com.example.data.MealDefaults
+import com.example.data.MealSlot
 import com.example.data.PreSavedFoods
 import com.example.ui.MacroTargets
 import com.example.ui.components.RgbNeonCard
+import com.example.ui.theme.ApexGold
 import com.example.ui.theme.BackgroundDark
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonRed
 import com.example.ui.theme.OnBackgroundMuted
-import com.example.ui.theme.SaiyanGold
-import com.example.ui.theme.ShenronEmerald
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceLighter
+import com.example.ui.theme.TitanEmerald
 import java.util.Locale
 
 @Composable
 fun FoodPickerSheetDialog(
-    initialMealType: MealType,
+    meals: List<MealSlot>,
+    mealNameHistory: Map<String, String>,
+    initialMealId: String,
     preselectedFood: FoodCatalogItem? = null,
     editingEntry: FoodLogEntry? = null,
     onDismiss: () -> Unit,
-    onConfirmPreSaved: (FoodCatalogItem, Float, MealType) -> Unit,
-    onConfirmCustom: (String, Float, String, Float, Float, Float, MealType) -> Unit,
-    onConfirmEdit: (FoodLogEntry, Float, MealType) -> Unit
+    onConfirmPreSaved: (FoodCatalogItem, Float, String) -> Unit,
+    onConfirmCustom: (String, Float, String, Float, Float, Float, String) -> Unit,
+    onConfirmEdit: (FoodLogEntry, Float, String) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     var isCustomTab by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(FoodCategory.ALL) }
-    var selectedMeal by remember {
+    val selectableMeals = remember(meals, editingEntry, mealNameHistory) {
+        val base = meals.ifEmpty { MealDefaults.defaultSlots }
+        val entryMealId = editingEntry?.mealType
+        if (entryMealId != null && base.none { it.id == entryMealId }) {
+            listOf(
+                MealSlot(
+                    id = entryMealId,
+                    name = MealDefaults.resolveLabel(entryMealId, base, mealNameHistory)
+                )
+            ) + base
+        } else {
+            base
+        }
+    }
+    var selectedMealId by remember {
         mutableStateOf(
-            editingEntry?.let { MealType.fromStored(it.mealType) } ?: initialMealType
+            editingEntry?.mealType
+                ?: initialMealId.takeIf { id -> selectableMeals.any { it.id == id } }
+                ?: selectableMeals.first().id
         )
     }
     var chosenFood by remember { mutableStateOf(preselectedFood) }
@@ -203,11 +222,12 @@ fun FoodPickerSheetDialog(
                     editingEntry != null -> {
                         EditEntryQuantityPanel(
                             entry = editingEntry,
-                            selectedMeal = selectedMeal,
-                            onSelectMeal = { selectedMeal = it },
+                            meals = selectableMeals,
+                            selectedMealId = selectedMealId,
+                            onSelectMeal = { selectedMealId = it },
                             onSave = { qty ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onConfirmEdit(editingEntry, qty, selectedMeal)
+                                onConfirmEdit(editingEntry, qty, selectedMealId)
                             }
                         )
                     }
@@ -216,11 +236,12 @@ fun FoodPickerSheetDialog(
                         val activeFood = chosenFood!!
                         QuantityCalculatorPanel(
                             food = activeFood,
-                            selectedMeal = selectedMeal,
-                            onSelectMeal = { selectedMeal = it },
+                            meals = selectableMeals,
+                            selectedMealId = selectedMealId,
+                            onSelectMeal = { selectedMealId = it },
                             onConfirm = { qty ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onConfirmPreSaved(activeFood, qty, selectedMeal)
+                                onConfirmPreSaved(activeFood, qty, selectedMealId)
                             }
                         )
                     }
@@ -248,7 +269,7 @@ fun FoodPickerSheetDialog(
                             ModeTogglePill(
                                 label = "+ CUSTOM FOOD",
                                 isSelected = isCustomTab,
-                                accent = SaiyanGold,
+                                accent = ApexGold,
                                 onClick = { isCustomTab = true },
                                 modifier = Modifier
                                     .weight(1f)
@@ -258,11 +279,12 @@ fun FoodPickerSheetDialog(
 
                         if (isCustomTab) {
                             CustomFoodEntryForm(
-                                selectedMeal = selectedMeal,
-                                onSelectMeal = { selectedMeal = it },
+                                meals = selectableMeals,
+                                selectedMealId = selectedMealId,
+                                onSelectMeal = { selectedMealId = it },
                                 onConfirm = { name, qty, unit, p, c, f ->
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onConfirmCustom(name, qty, unit, p, c, f, selectedMeal)
+                                    onConfirmCustom(name, qty, unit, p, c, f, selectedMealId)
                                 }
                             )
                         } else {
@@ -369,7 +391,7 @@ fun FoodPickerSheetDialog(
                                         )
                                         Button(
                                             onClick = { isCustomTab = true },
-                                            colors = ButtonDefaults.buttonColors(containerColor = SaiyanGold)
+                                            colors = ButtonDefaults.buttonColors(containerColor = ApexGold)
                                         ) {
                                             Text("ADD CUSTOM FOOD", color = Color.Black, fontWeight = FontWeight.Bold)
                                         }
@@ -446,7 +468,7 @@ private fun FoodCatalogRow(
             Text(
                 text = "${item.caloriesPerBase.toInt()} kcal",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = SaiyanGold
+                color = ApexGold
             )
             Text(
                 text = "${formatGram(item.proteinPerBase)} PRO",
@@ -460,10 +482,14 @@ private fun FoodCatalogRow(
 @Composable
 private fun QuantityCalculatorPanel(
     food: FoodCatalogItem,
-    selectedMeal: MealType,
-    onSelectMeal: (MealType) -> Unit,
+    meals: List<MealSlot>,
+    selectedMealId: String,
+    onSelectMeal: (String) -> Unit,
     onConfirm: (Float) -> Unit
 ) {
+    val selectedMealLabel = remember(meals, selectedMealId) {
+        MealDefaults.resolveShortLabel(selectedMealId, meals, emptyMap())
+    }
     var quantityText by remember(food.id) { mutableStateOf(formatQty(food.defaultQuantity)) }
     val parsedQty = quantityText.toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
     val calculated = remember(food.id, parsedQty) { food.calculateMacros(parsedQty) }
@@ -511,8 +537,9 @@ private fun QuantityCalculatorPanel(
         }
 
         // Meal Selector
-        MealTypeSelectorRow(
-            selectedMeal = selectedMeal,
+        MealSlotSelectorRow(
+            meals = meals,
+            selectedMealId = selectedMealId,
             onSelectMeal = onSelectMeal
         )
 
@@ -634,17 +661,19 @@ private fun QuantityCalculatorPanel(
                 .testTag("confirm_add_food_button"),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = ShenronEmerald,
+                containerColor = TitanEmerald,
                 disabledContainerColor = SurfaceLighter
             )
         ) {
             Text(
-                text = "ADD TO ${selectedMeal.shortLabel.uppercase()} (${calculated.calories.toInt()} KCAL)",
+                text = "ADD TO ${selectedMealLabel.uppercase()} (${calculated.calories.toInt()} KCAL)",
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.8.sp
                 ),
-                color = if (parsedQty > 0f) Color.Black else OnBackgroundMuted
+                color = if (parsedQty > 0f) Color.Black else OnBackgroundMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -653,8 +682,9 @@ private fun QuantityCalculatorPanel(
 @Composable
 private fun EditEntryQuantityPanel(
     entry: FoodLogEntry,
-    selectedMeal: MealType,
-    onSelectMeal: (MealType) -> Unit,
+    meals: List<MealSlot>,
+    selectedMealId: String,
+    onSelectMeal: (String) -> Unit,
     onSave: (Float) -> Unit
 ) {
     val catalogFood = remember(entry.foodId) { PreSavedFoods.findById(entry.foodId) }
@@ -709,7 +739,11 @@ private fun EditEntryQuantityPanel(
             }
         }
 
-        MealTypeSelectorRow(selectedMeal = selectedMeal, onSelectMeal = onSelectMeal)
+        MealSlotSelectorRow(
+            meals = meals,
+            selectedMealId = selectedMealId,
+            onSelectMeal = onSelectMeal
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -781,8 +815,9 @@ private fun EditEntryQuantityPanel(
 
 @Composable
 private fun CustomFoodEntryForm(
-    selectedMeal: MealType,
-    onSelectMeal: (MealType) -> Unit,
+    meals: List<MealSlot>,
+    selectedMealId: String,
+    onSelectMeal: (String) -> Unit,
     onConfirm: (String, Float, String, Float, Float, Float) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
@@ -805,7 +840,11 @@ private fun CustomFoodEntryForm(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        MealTypeSelectorRow(selectedMeal = selectedMeal, onSelectMeal = onSelectMeal)
+        MealSlotSelectorRow(
+            meals = meals,
+            selectedMealId = selectedMealId,
+            onSelectMeal = onSelectMeal
+        )
 
         OutlinedTextField(
             value = name,
@@ -817,7 +856,7 @@ private fun CustomFoodEntryForm(
                 .testTag("custom_food_name_input"),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = SaiyanGold,
+                focusedBorderColor = ApexGold,
                 unfocusedBorderColor = SurfaceLighter,
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
@@ -880,7 +919,7 @@ private fun CustomFoodEntryForm(
                 label = "Carbs (g)",
                 value = carbsText,
                 onValueChange = { carbsText = it },
-                accent = SaiyanGold,
+                accent = ApexGold,
                 modifier = Modifier.weight(1f)
             )
             MacroNumberField(
@@ -903,7 +942,7 @@ private fun CustomFoodEntryForm(
                 .testTag("confirm_custom_food_button"),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = SaiyanGold,
+                containerColor = ApexGold,
                 disabledContainerColor = SurfaceLighter
             )
         ) {
@@ -960,7 +999,7 @@ fun MacroTargetsDialog(
                         Text(
                             text = "Auto-calculated: $totalKcal kcal / day",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SaiyanGold
+                            color = ApexGold
                         )
                     }
                     IconButton(onClick = onDismiss) {
@@ -999,7 +1038,7 @@ fun MacroTargetsDialog(
                         label = "Carbs (g)",
                         value = carbsText,
                         onValueChange = { carbsText = it },
-                        accent = SaiyanGold,
+                        accent = ApexGold,
                         modifier = Modifier.weight(1f)
                     )
                     MacroNumberField(
@@ -1060,9 +1099,10 @@ private fun TargetPresetChip(
 }
 
 @Composable
-private fun MealTypeSelectorRow(
-    selectedMeal: MealType,
-    onSelectMeal: (MealType) -> Unit
+private fun MealSlotSelectorRow(
+    meals: List<MealSlot>,
+    selectedMealId: String,
+    onSelectMeal: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -1070,16 +1110,15 @@ private fun MealTypeSelectorRow(
             style = MaterialTheme.typography.labelMedium,
             color = OnBackgroundMuted
         )
-        Row(
+        LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            MealType.entries.forEach { meal ->
-                val isSelected = meal == selectedMeal
+            items(meals, key = { it.id }) { meal ->
+                val isSelected = meal.id == selectedMealId
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (isSelected) ElectricBlue.copy(alpha = 0.24f)
@@ -1090,14 +1129,15 @@ private fun MealTypeSelectorRow(
                             color = if (isSelected) ElectricBlue else SurfaceLighter,
                             shape = RoundedCornerShape(10.dp)
                         )
-                        .clickable { onSelectMeal(meal) }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        .clickable { onSelectMeal(meal.id) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("picker_meal_${meal.id}"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = meal.shortLabel.uppercase(),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (isSelected) FontWeight.Black else FontWeight.Medium
                         ),
                         color = if (isSelected) Color.White else OnBackgroundMuted,
@@ -1196,9 +1236,9 @@ private fun LiveMacroReadoutRow(
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
         MacroStatCell("PROTEIN", formatGram(protein), CyberCyan)
-        MacroStatCell("CARBS", formatGram(carbs), SaiyanGold)
+        MacroStatCell("CARBS", formatGram(carbs), ApexGold)
         MacroStatCell("FAT", formatGram(fat), NeonRed)
-        MacroStatCell("KCAL", "${calories.toInt()}", ShenronEmerald)
+        MacroStatCell("KCAL", "${calories.toInt()}", TitanEmerald)
     }
 }
 

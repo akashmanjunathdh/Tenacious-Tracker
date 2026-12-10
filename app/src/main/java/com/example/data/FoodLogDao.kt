@@ -23,4 +23,7 @@ interface FoodLogDao {
 
     @Query("DELETE FROM food_logs WHERE id = :id")
     suspend fun deleteLogById(id: Long)
+
+    @Query("DELETE FROM food_logs WHERE date = :date AND mealType = :mealType")
+    suspend fun deleteLogsForDateAndMeal(date: String, mealType: String)
 }

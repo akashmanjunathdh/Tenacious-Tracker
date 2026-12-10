@@ -1,0 +1,347 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- HARDENED GLOBAL HELPERS ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped developer Super Admin (zero DB reads, enforces email_verified == true to block email spoofing)
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email == 'mynewlife2273@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Full Super Admin check (single-doc operations only; never called inside allow list)
+    function isAdmin() {
+      return isBootstrappedSuperAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 20 && name.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidWarriorId(wid) {
+      return wid is string && wid.size() >= 1 && wid.size() <= 30 && wid.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isAcceptedFollowerOf(targetUserId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/gym_follows/$(request.auth.uid + '_' + targetUserId)) &&
+        get(/databases/$(database)/documents/gym_follows/$(request.auth.uid + '_' + targetUserId)).data.status == 'accepted';
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidWarriorCredentials(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        isValidUsername(data.username) &&
+        data.passwordHash is string && data.passwordHash.size() >= 32 && data.passwordHash.size() <= 128 &&
+        data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 64 &&
+        data.kdfIterations is int && data.kdfIterations >= 100000 && data.kdfIterations <= 500000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUsernameClaim(data, username) {
+      return data.uid is string &&
+        data.uid == request.auth.uid &&
+        isValidUsername(data.username) &&
+        data.username == username &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidGymProfile(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        isValidUsername(data.username) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+        data.bio is string && data.bio.size() <= 180 &&
+        isValidWarriorId(data.favoriteWarriorId) &&
+        data.fitnessScore is int && data.fitnessScore >= 0 && data.fitnessScore <= 1000000 &&
+        data.publicProfile is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGymFollowCreate(data, followId) {
+      return data.followerUid is string &&
+        data.followerUid == request.auth.uid &&
+        isValidId(data.followingUid) &&
+        data.followingUid != request.auth.uid &&
+        followId == data.followerUid + '_' + data.followingUid &&
+        isValidUsername(data.followerUsername) &&
+        data.followerDisplayName is string && data.followerDisplayName.size() >= 1 && data.followerDisplayName.size() <= 40 &&
+        isValidWarriorId(data.followerWarriorId) &&
+        isValidUsername(data.followingUsername) &&
+        data.followingDisplayName is string && data.followingDisplayName.size() >= 1 && data.followingDisplayName.size() <= 40 &&
+        isValidWarriorId(data.followingWarriorId) &&
+        data.status is string && data.status == 'pending' &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedGoals(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        data.totalGoals is int && data.totalGoals >= 0 && data.totalGoals <= 100 &&
+        data.overallProgressPct is int && data.overallProgressPct >= 0 && data.overallProgressPct <= 100 &&
+        data.totalCompletedDays is int && data.totalCompletedDays >= 0 && data.totalCompletedDays <= 100000 &&
+        data.goals is list && data.goals.size() <= 40 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminRole(data, adminUid) {
+      return data.uid is string &&
+        data.uid == adminUid &&
+        data.role is string && data.role == 'super_admin' &&
+        data.grantedBy is string && data.grantedBy == request.auth.uid &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- 0. SUPER ADMIN ROLE REGISTRY ---
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrappedSuperAdmin());
+      allow list: if isBootstrappedSuperAdmin();
+
+      allow create: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        incoming().keys().hasAll(['uid', 'role', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'role', 'grantedBy', 'createdAt']) &&
+        isValidAdminRole(incoming(), adminUid);
+
+      allow update: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRole(incoming(), adminUid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'grantedBy']);
+
+      allow delete: if isBootstrappedSuperAdmin() && isValidId(adminUid);
+    }
+
+    // --- 1. OWNER-ONLY PRIVATE CREDENTIALS VAULT (STRICT PII/HASH ISOLATION) ---
+
+    match /users/{userId}/private/{docId} {
+      // Strictly owner-only read so password hashes are never exposed to anyone else
+      allow get: if isOwner(userId) && docId == 'credentials';
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        docId == 'credentials' &&
+        isValidId(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'userId', 'username', 'passwordHash', 'passwordSalt',
+          'kdfIterations', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'username', 'passwordHash', 'passwordSalt',
+          'kdfIterations', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWarriorCredentials(incoming(), userId) &&
+        existsAfter(/databases/$(database)/documents/usernames/$(incoming().username));
+
+      // Owner OR Super Admin may reset a user's salted password hash
+      allow update: if isSignedIn() &&
+        docId == 'credentials' &&
+        isValidId(userId) &&
+        isValidWarriorCredentials(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().username == existing().username &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'passwordHash', 'passwordSalt', 'kdfIterations', 'updatedAt'
+        ]) &&
+        (isOwner(userId) || isAdmin());
+
+      // Owner OR Super Admin may delete credentials during full account removal
+      allow delete: if isSignedIn() &&
+        docId == 'credentials' &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin());
+    }
+
+    // --- 2. ATOMIC GLOBAL UNIQUE USERNAME REGISTRY (ZERO PII) ---
+
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsername(username);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidUsername(username) &&
+        incoming().keys().hasAll(['uid', 'username', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'username', 'createdAt']) &&
+        isValidUsernameClaim(incoming(), username) &&
+        !exists(/databases/$(database)/documents/usernames/$(username));
+
+      allow update: if false;
+
+      // Owner OR Super Admin may release a unique username claim
+      allow delete: if isSignedIn() &&
+        isValidUsername(username) &&
+        (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    // --- 3. PUBLIC NON-PII GYM SQUAD PROFILES ---
+
+    match /gym_profiles/{userId} {
+      allow get: if isSignedIn() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin() || (resource != null && existing().publicProfile == true));
+
+      // Regular users may only list public profiles; bootstrapped Super Admin may list all profiles (zero DB reads in list rule)
+      allow list: if isSignedIn() && (resource.data.publicProfile == true || isBootstrappedSuperAdmin());
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'userId', 'username', 'displayName', 'bio',
+          'favoriteWarriorId', 'fitnessScore', 'publicProfile',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'username', 'displayName', 'bio',
+          'favoriteWarriorId', 'fitnessScore', 'publicProfile',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidGymProfile(incoming(), userId) &&
+        existsAfter(/databases/$(database)/documents/usernames/$(incoming().username)) &&
+        getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
+
+      // Owner OR Super Admin may edit profile fields (immutable userId, username, createdAt preserved)
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidGymProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().username == existing().username &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'bio', 'favoriteWarriorId', 'fitnessScore', 'publicProfile', 'updatedAt'
+        ]) &&
+        (isOwner(userId) || isAdmin());
+
+      // Owner OR Super Admin may delete a user's profile
+      allow delete: if isSignedIn() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin());
+    }
+
+    // --- 4. DIRECTED FOLLOW REQUEST & APPROVAL EDGES ({followerUid}_{followingUid}) ---
+
+    match /gym_follows/{followId} {
+      allow get: if isSignedIn() &&
+        isValidId(followId) &&
+        resource != null &&
+        (existing().followerUid == request.auth.uid || existing().followingUid == request.auth.uid || isAdmin());
+
+      // Participants can list their own edges; bootstrapped Super Admin can query edges for user cleanup (zero DB reads in list rule)
+      allow list: if isSignedIn() &&
+        (resource.data.followerUid == request.auth.uid ||
+         resource.data.followingUid == request.auth.uid ||
+         isBootstrappedSuperAdmin());
+
+      // Follow requests ALWAYS start as status == 'pending'; requesters cannot self-approve
+      allow create: if isSignedIn() &&
+        isValidId(followId) &&
+        incoming().keys().hasAll([
+          'followerUid', 'followerUsername', 'followerDisplayName', 'followerWarriorId',
+          'followingUid', 'followingUsername', 'followingDisplayName', 'followingWarriorId',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'followerUid', 'followerUsername', 'followerDisplayName', 'followerWarriorId',
+          'followingUid', 'followingUsername', 'followingDisplayName', 'followingWarriorId',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidGymFollowCreate(incoming(), followId) &&
+        exists(/databases/$(database)/documents/gym_profiles/$(incoming().followerUid)) &&
+        exists(/databases/$(database)/documents/gym_profiles/$(incoming().followingUid));
+
+      // ONLY the target recipient (followingUid) can approve a pending request ('pending' -> 'accepted')
+      allow update: if isSignedIn() &&
+        isValidId(followId) &&
+        existing().followingUid == request.auth.uid &&
+        existing().status == 'pending' &&
+        incoming().status == 'accepted' &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().followerUid == existing().followerUid &&
+        incoming().followingUid == existing().followingUid &&
+        incoming().createdAt == existing().createdAt;
+
+      // Either participant (cancel/unfollow or decline/remove follower) OR Super Admin may delete follow edges
+      allow delete: if isSignedIn() &&
+        isValidId(followId) &&
+        (existing().followerUid == request.auth.uid || existing().followingUid == request.auth.uid || isAdmin());
+    }
+
+    // --- 5. SHARED GOALS & PROGRESS SNAPSHOTS (OWNER + ACCEPTED FOLLOWERS ONLY) ---
+
+    match /shared_goals/{userId} {
+      // Strictly readable ONLY by the owner, Super Admin, or an accepted follower
+      allow get: if isSignedIn() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin() || isAcceptedFollowerOf(userId));
+
+      // Never allow listing other users' goals
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'totalGoals', 'overallProgressPct', 'totalCompletedDays', 'goals', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'totalGoals', 'overallProgressPct', 'totalCompletedDays', 'goals', 'updatedAt'
+        ]) &&
+        isValidSharedGoals(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'totalGoals', 'overallProgressPct', 'totalCompletedDays', 'goals', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'totalGoals', 'overallProgressPct', 'totalCompletedDays', 'goals', 'updatedAt'
+        ]) &&
+        incoming().userId == existing().userId &&
+        isValidSharedGoals(incoming(), userId);
+
+      allow delete: if isSignedIn() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin());
+    }
+  }
+}

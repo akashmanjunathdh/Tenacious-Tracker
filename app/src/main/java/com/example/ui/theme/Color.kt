@@ -13,29 +13,30 @@ val OnSurfaceDark = Color(0xFFFFFFFF)
 val HabitColors = listOf(
     Color(0xFFFF3B30), // Electric Red
     Color(0xFFFF9500), // Vibrant Orange
-    Color(0xFFFFD607), // Saiyan Gold
-    Color(0xFF30D158), // Shenron Emerald
+    Color(0xFFFFD607), // Apex Gold
+    Color(0xFF30D158), // Titan Emerald
     Color(0xFF0A84FF), // Cobalt Blue
-    Color(0xFFBF5AF2)  // Ultra Ego Violet
+    Color(0xFFBF5AF2)  // Zenith Violet
 )
 
-// Red & Blue Neon Lighting Accents
-val NeonRed = Color(0xFFFF1E38)
+// Pure Red & Blue Neon Lighting Accents (zero pink/magenta tint)
+val NeonRed = Color(0xFFFF1A1A)
 val ElectricBlue = Color(0xFF0A84FF)
 val CyberCyan = Color(0xFF00D4FF)
-val VegetaRoyalBlue = Color(0xFF2979FF)
+val RoyalBlue = Color(0xFF1D6BFF)
 val UltraViolet = Color(0xFF0A84FF)
-val CrimsonPulse = Color(0xFFFF2D55)
-val SaiyanGold = Color(0xFFFFD607)
-val ShenronEmerald = Color(0xFF00E676)
+val CrimsonPulse = Color(0xFFD50000)
+val ApexGold = Color(0xFFFFD607)
+val TitanEmerald = Color(0xFF00E676)
 
 val RgbSpectrumColors = listOf(
     NeonRed,
     CrimsonPulse,
+    Color(0xFF141824),
     ElectricBlue,
-    CyberCyan
+    RoyalBlue
 )
 
 val PrimaryDark = ElectricBlue // Electric Blue Primary
-val SecondaryDark = NeonRed // Neon Red Secondary
+val SecondaryDark = NeonRed // Pure Red Secondary
 val TertiaryDark = CyberCyan // Ice Blue Tertiary
